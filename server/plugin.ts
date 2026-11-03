@@ -133,333 +133,344 @@ export function parseDetailTypes(text: string): string[] {
   return root ? root.children.map((c) => c.name) : [];
 }
 
-export function editorServer(extraRoutes: (ctx: { cfg: EditorConfig; assets: AssetFS }) => Record<string, Route> = () => ({})): Plugin {
+export type ExtraRoutes = (ctx: { cfg: EditorConfig; assets: AssetFS }) => Record<string, Route>;
+export type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
+
+export function editorServer(extraRoutes: ExtraRoutes = () => ({})): Plugin {
   return {
     name: 'simple-hammer-editor-server',
     configureServer(server) {
-      let cfg!: EditorConfig;
-      let assets!: AssetFS;
-      const listCache = new Map<string, string[]>();
-      let fgd: FgdClass[] | null = null;
-      let models: ModelEntry[] | null = null;
-      let details: string[] | null = null;
-      let groundTextures: string[] | null = null;
-      let compiling = false;
-      const load = () => {
-        cfg = loadConfig(server.config.root);
-        const t0 = Date.now();
-        assets = new AssetFS(cfg);
-        listCache.clear();
-        fgd = null;
-        models = null;
-        details = null;
-        groundTextures = null;
-        console.log(`[assets] install ${cfg.install}: ${assets.sources.length} sources indexed in ${Date.now() - t0} ms`);
-      };
-      load();
-
-      const detailTypes = () => (details ??= parseDetailTypes(assets.read('detail.vbsp')?.toString('latin1') ?? ''));
-      /** A blend file was written, renamed or deleted: forget the cached copies and folder listings. */
-      const blendChanged = (...rels: string[]) => {
-        for (const rel of rels) assets.forget(rel);
-        listCache.clear();
-      };
-
-      const sidecar = (kind: string): Route => async (req, res, url) => {
-        const ext = new RegExp(`^[\\w\\- .]+\\.${kind}\\.json$`, 'i');
-        if (req.method === 'POST') {
-          const name = (url.searchParams.get('name') ?? '').trim();
-          if (!ext.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
-          const dir = join(cfg.rootDir, 'maps');
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(join(dir, name), await readBody(req));
-          return send(res, 200, JSON.stringify({ name }));
-        }
-        const file = resolveMap(cfg, url.searchParams.get('id') ?? '');
-        const side = file?.replace(/\.vmf$/i, `.${kind}.json`);
-        if (!side || !existsSync(side)) return send(res, 404, JSON.stringify({ error: `no ${kind}` }));
-        send(res, 200, readFileSync(side));
-      };
-
-      const routes: Record<string, Route> = {
-        '/api/config': (_req, res) =>
-          send(res, 200, JSON.stringify({
-            installs: cfg.installs, install: cfg.install,
-            gameDirs: cfg.gameDirs, sdkBinDir: cfg.sdkBinDir, runGameDir: cfg.runGameDir, mod: cfg.mod,
-          })),
-
-        // Switches the active install (assets, entity definitions, compile and launch) and remembers it.
-        '/api/install': async (req, res) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          if (compiling) return send(res, 409, JSON.stringify({ error: 'Wait for the compile to finish' }));
-          const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
-          const target = cfg.installs.find((i) => i.dir === dir);
-          if (!target) return send(res, 400, JSON.stringify({ error: 'unknown install' }));
-          saveInstall(cfg.rootDir, target.dir);
-          load();
-          send(res, 200, JSON.stringify({ install: cfg.install }));
-        },
-
-        '/api/file': (_req, res, url) => {
-          const path = url.searchParams.get('path') ?? '';
-          const data = assets.read(path);
-          if (!data) return send(res, 404, JSON.stringify({ error: 'not found', path }));
-          send(res, 200, data, 'application/octet-stream');
-        },
-
-        '/api/list': (_req, res, url) => {
-          const folder = url.searchParams.get('folder') ?? '';
-          const ext = url.searchParams.get('ext') ?? '';
-          if (!insideGame(folder.replace(/^[\\/]+/, ''))) return send(res, 400, JSON.stringify({ error: 'invalid folder' }));
-          const key = folder + '|' + ext;
-          if (!listCache.has(key)) {
-            // The editor asks for a handful of folders; drop the oldest listing past that.
-            if (listCache.size >= LIST_CACHE_SIZE) listCache.delete(listCache.keys().next().value!);
-            listCache.set(key, assets.list(folder, ext));
-          }
-          send(res, 200, JSON.stringify(listCache.get(key)));
-        },
-
-        '/api/fgd': (_req, res) => {
-          if (!fgd) {
-            const file = cfg.gameDirs.map((g) => join(g, cfg.mod, `${cfg.mod}.fgd`)).find((p) => existsSync(p));
-            fgd = file ? [...loadFgd(file, cfg.sdkBinDir ? [cfg.sdkBinDir] : []).values()] : [];
-          }
-          send(res, 200, JSON.stringify(fgd));
-        },
-
-        '/api/models': (_req, res) => {
-          if (!models) {
-            const t0 = Date.now();
-            models = modelIndex(assets);
-            console.log(`[assets] ${models.length} models indexed in ${Date.now() - t0} ms`);
-          }
-          send(res, 200, JSON.stringify(models));
-        },
-
-        '/api/maps': (_req, res) => {
-          const maps: MapLocation[] = [];
-          for (const f of mapFolders(cfg)) {
-            for (const n of readdirSync(f.dir)) {
-              if (n.toLowerCase().endsWith('.vmf')) maps.push({ id: `${f.prefix}:${n}`, name: n, dir: f.dir });
-            }
-          }
-          send(res, 200, JSON.stringify(maps));
-        },
-
-        // Start screen: the newest maps (with mode and thumbnail), `include`d ones (the examples) and recover offers.
-        '/api/recent': (_req, res, url) => {
-          const limit = Math.max(1, Math.min(RECENT_MAX, Number(url.searchParams.get('limit')) || RECENT_MAX));
-          const files: (MapFile & { file: string })[] = [];
-          for (const f of mapFolders(cfg)) {
-            for (const n of readdirSync(f.dir)) {
-              const file = join(f.dir, n);
-              if (n.toLowerCase().endsWith('.vmf')) files.push({ id: `${f.prefix}:${n}`, name: n, mtime: mtimeOf(file), file });
-            }
-          }
-          const autosaves = files.filter((m) => m.id.startsWith('autosave:'));
-          const maps = newestFirst(files.filter((m) => !m.id.startsWith('autosave:')));
-          const include = (url.searchParams.get('include') ?? '').split(',').filter(Boolean);
-          const described = (m: (typeof files)[number]) => ({ id: m.id, name: m.name, mtime: m.mtime, dir: dirname(m.file), ...mapDetails(m.file, m.name, m.mtime) });
-          send(res, 200, JSON.stringify({
-            recent: maps.slice(0, limit).map(described),
-            include: maps.filter((m) => include.includes(m.id)).map(described),
-            offers: recoverOffers(autosaves, maps).map(({ name, autosave, saved }) => ({
-              name, autosave: { id: autosave.id, name: autosave.name, mtime: autosave.mtime },
-              saved: saved && { id: saved.id, name: saved.name, mtime: saved.mtime },
-            })),
-          }));
-        },
-
-        // What an autosave adds to its map's saved file (the recover card's summary).
-        '/api/recover': (_req, res, url) => {
-          const autosave = resolveMap(cfg, url.searchParams.get('autosave') ?? '');
-          const savedId = url.searchParams.get('saved');
-          const saved = savedId ? resolveMap(cfg, savedId) : null;
-          if (!autosave?.startsWith(join(cfg.rootDir, '.autosave')) || !existsSync(autosave) || (savedId && (!saved || !existsSync(saved)))) {
-            return send(res, 404, JSON.stringify({ error: 'autosave not found' }));
-          }
-          const diff = diffVmf(saved ? readFileSync(saved, 'latin1') : '', readFileSync(autosave, 'latin1'));
-          send(res, 200, JSON.stringify({ ...diff, summary: diffSummary(diff) }));
-        },
-
-        // Game install, map compiler and navmesh builder. Re-reads the config, so an SDK installed since shows up.
-        '/api/setup': (_req, res) => {
-          const fresh = loadConfig(server.config.root);
-          if (!compiling && (fresh.install !== cfg.install || fresh.sdkBinDir !== cfg.sdkBinDir)) load();
-          send(res, 200, JSON.stringify(setupCheck(cfg)));
-        },
-
-        // "Locate folder…": the folder with vbsp.exe (or the Alien Swarm folder above its bin/).
-        '/api/setup/sdk': async (req, res) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          if (compiling) return send(res, 409, JSON.stringify({ error: 'Wait for the compile to finish' }));
-          const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
-          const found = typeof dir === 'string' && dir.trim() ? [dir.trim(), join(dir.trim(), 'bin')].find((d) => existsSync(join(d, 'vbsp.exe'))) : undefined;
-          if (!found) return send(res, 400, JSON.stringify({ error: `No vbsp.exe in ${dir}` }));
-          saveSdkBinDir(cfg.rootDir, found);
-          load();
-          send(res, 200, JSON.stringify(setupCheck(cfg)));
-        },
-
-        '/api/map': (_req, res, url) => {
-          const file = resolveMap(cfg, url.searchParams.get('id') ?? '');
-          if (!file || !existsSync(file)) return send(res, 404, JSON.stringify({ error: 'map not found' }));
-          send(res, 200, readFileSync(file), 'text/plain; charset=utf-8');
-        },
-
-        // Files saved next to maps in maps/: the 2D sketch (<map>.sketch.json) and the mission flowchart (<map>.mission.json).
-        '/api/sketch': sidecar('sketch'),
-        '/api/mission': sidecar('mission'),
-
-        // Autosaves of unsaved work, listed in the map picker under "Autosaves".
-        '/api/autosave': async (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const name = (url.searchParams.get('name') ?? '').trim();
-          if (!/^[\w\- .]+\.vmf$/i.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
-          const dir = join(cfg.rootDir, '.autosave');
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(join(dir, name), await readBody(req));
-          send(res, 200, JSON.stringify({ id: `autosave:${name}` }));
-        },
-
-        // Saves always go to this repo's maps/ folder, so editing a game map never overwrites the game's copy.
-        '/api/map/save': async (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const name = (url.searchParams.get('name') ?? '').trim();
-          if (!/^[\w\- .]+\.vmf$/i.test(name) || name.includes('..')) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
-          const body = await readBody(req);
-          const dir = join(cfg.rootDir, 'maps');
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(join(dir, name), body);
-          send(res, 200, JSON.stringify({ id: `repo:${name}`, bytes: body.length }));
-        },
-
-        // Streams progress as newline-delimited JSON: {"kind":"step"|"out"|"warn"|"error"|"done","text":...}
-        '/api/compile': async (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          if (compiling) return send(res, 409, JSON.stringify({ error: 'A compile is already running' }));
-          const name = safeMapName(url.searchParams.get('name') ?? 'untitled');
-          const vmf = (await readBody(req)).toString('latin1');
-          if (compiling) return send(res, 409, JSON.stringify({ error: 'A compile is already running' }));
-          compiling = true;
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/x-ndjson');
-          res.setHeader('Cache-Control', 'no-store');
-          const write = (kind: string, text: string) => res.write(JSON.stringify({ kind, text }) + '\n');
-          write('step', `Compiling ${name} against ${cfg.runGameDir}`);
-          try {
-            const r = await compileMap(cfg, name, vmf, {
-              quality: url.searchParams.get('quality') === 'final' ? 'final' : 'fast',
-              navmesh: url.searchParams.get('navmesh') !== '0',
-            }, write);
-            res.end(JSON.stringify({ kind: 'result', text: JSON.stringify({ ...r, name }) }) + '\n');
-          } catch (e) {
-            // The 200 header is out already: report the failure in the stream and close it.
-            console.error(e);
-            if (!res.writableEnded) {
-              write('error', `Compile failed: ${(e as Error).message}`);
-              res.end();
-            }
-          } finally {
-            compiling = false;
-          }
-        },
-
-        // Saves a MultiBlend material made in the editor to content/materials/she/blend/<name>.vmt. With ?new=1 an
-        // existing blend of that name is not overwritten (Save as new).
-        '/api/blend': async (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const def = blendFromBody(JSON.parse((await readBody(req)).toString('utf8')));
-          if (typeof def === 'string') return send(res, 400, JSON.stringify({ error: def }));
-          const types = detailTypes();
-          if (def.detailtype && types.length && !types.includes(def.detailtype)) return send(res, 400, JSON.stringify({ error: `Unknown sprite type ${def.detailtype}` }));
-          const rel = blendFile(def.name);
-          const file = join(contentDir(cfg), rel);
-          if (url.searchParams.get('new') === '1' && existsSync(file)) return send(res, 409, JSON.stringify({ error: `A blend named ${def.name} exists already` }));
-          mkdirSync(join(file, '..'), { recursive: true });
-          writeFileSync(file, blendVmt(def));
-          blendChanged(rel);
-          send(res, 200, JSON.stringify({ material: materialForBlend(def.name) }));
-        },
-
-        // Renames one of the editor's blends: {from, to}. Refuses to overwrite another blend.
-        '/api/blend/rename': async (req, res) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const { from, to } = JSON.parse((await readBody(req)).toString('utf8')) as { from?: unknown; to?: unknown };
-          if (typeof from !== 'string' || typeof to !== 'string') return send(res, 400, JSON.stringify({ error: 'from and to are needed' }));
-          const [a, b] = [blendFile(safeBlendName(from)), blendFile(safeBlendName(to))];
-          if (!existsSync(join(contentDir(cfg), a))) return send(res, 404, JSON.stringify({ error: `No blend named ${from}` }));
-          if (a !== b && existsSync(join(contentDir(cfg), b))) return send(res, 409, JSON.stringify({ error: `A blend named ${to} exists already` }));
-          renameSync(join(contentDir(cfg), a), join(contentDir(cfg), b));
-          blendChanged(a, b);
-          send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(to)) }));
-        },
-
-        // Deletes one of the editor's blends: {name}. The game's own blends (materials/blends) can't be reached.
-        '/api/blend/delete': async (req, res) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const { name } = JSON.parse((await readBody(req)).toString('utf8')) as { name?: unknown };
-          if (typeof name !== 'string') return send(res, 400, JSON.stringify({ error: 'name is needed' }));
-          const rel = blendFile(safeBlendName(name));
-          if (!existsSync(join(contentDir(cfg), rel))) return send(res, 404, JSON.stringify({ error: `No blend named ${name}` }));
-          rmSync(join(contentDir(cfg), rel));
-          blendChanged(rel);
-          send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(name)) }));
-        },
-
-        // Detail sprite types (%detailtype) from the game's detail.vbsp.
-        '/api/detailtypes': (_req, res) => send(res, 200, JSON.stringify(detailTypes())),
-
-        // Textures a blend layer can use: nature/, lostcoast/nature/ and concrete/ without normal, spec or tool maps,
-        // and without textures that carry alpha (leaves, skybox treelines), which would punch holes in a layer.
-        '/api/groundtextures': (_req, res) => {
-          groundTextures ??= GROUND_FOLDERS.flatMap((folder) => assets.list(folder, '.vtf'))
-            .filter((f) => !NOT_GROUND.test(f))
-            .filter((f) => {
-              const data = assets.read(f);
-              // Only the header is needed: don't keep ~80 MB of textures in the file cache.
-              assets.forget(f);
-              return !!data && !vtfHeaderHasAlpha(data);
-            })
-            .map((f) => f.replace(/^materials\//, '').replace(/\.vtf$/, ''));
-          send(res, 200, JSON.stringify(groundTextures));
-        },
-
-        // Mission list entry (maps/<name>.res) next to the compiled map.
-        '/api/mapres': async (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const name = safeMapName(url.searchParams.get('name') ?? '');
-          const mod = cfg.runGameDir ? join(cfg.runGameDir, cfg.mod, 'maps') : null;
-          if (!mod) return send(res, 500, JSON.stringify({ error: 'no game folder' }));
-          mkdirSync(mod, { recursive: true });
-          writeFileSync(join(mod, `${name}.res`), await readBody(req));
-          send(res, 200, JSON.stringify({ name }));
-        },
-
-        '/api/launch': (req, res, url) => {
-          if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
-          const name = safeMapName(url.searchParams.get('name') ?? '');
-          send(res, launchGame(cfg, name) ? 200 : 500, JSON.stringify({ name }));
-        },
-
-        ...extraRoutes({ get cfg() { return cfg; }, get assets() { return assets; } }),
-      };
-
-      server.middlewares.use(async (req, res, next) => {
-        const url = new URL(req.url ?? '/', 'http://localhost');
-        const route = routes[url.pathname];
-        if (!route) return next();
-        const refused = refuseReason(req);
-        if (refused) return send(res, 403, JSON.stringify({ error: refused }));
-        try {
-          await route(req, res, url);
-        } catch (e) {
-          console.error(e);
-          send(res, e instanceof BodyTooLarge ? 413 : 500, JSON.stringify({ error: (e as Error).message }));
-        }
-      });
+      server.middlewares.use(editorApi(server.config.root, extraRoutes));
     },
+  };
+}
+
+/**
+ * The editor's /api routes as a connect-style middleware: the Vite dev server mounts it (above), and a server without
+ * Vite (`electron/`, the packaged app) can too. `root` is the project folder: editor.config.json, maps/, content/.
+ */
+export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): Middleware {
+  let cfg!: EditorConfig;
+  let assets!: AssetFS;
+  const listCache = new Map<string, string[]>();
+  let fgd: FgdClass[] | null = null;
+  let models: ModelEntry[] | null = null;
+  let details: string[] | null = null;
+  let groundTextures: string[] | null = null;
+  let compiling = false;
+  const load = () => {
+    cfg = loadConfig(root);
+    const t0 = Date.now();
+    assets = new AssetFS(cfg);
+    listCache.clear();
+    fgd = null;
+    models = null;
+    details = null;
+    groundTextures = null;
+    console.log(`[assets] install ${cfg.install}: ${assets.sources.length} sources indexed in ${Date.now() - t0} ms`);
+  };
+  load();
+
+  const detailTypes = () => (details ??= parseDetailTypes(assets.read('detail.vbsp')?.toString('latin1') ?? ''));
+  /** A blend file was written, renamed or deleted: forget the cached copies and folder listings. */
+  const blendChanged = (...rels: string[]) => {
+    for (const rel of rels) assets.forget(rel);
+    listCache.clear();
+  };
+
+  const sidecar = (kind: string): Route => async (req, res, url) => {
+    const ext = new RegExp(`^[\\w\\- .]+\\.${kind}\\.json$`, 'i');
+    if (req.method === 'POST') {
+      const name = (url.searchParams.get('name') ?? '').trim();
+      if (!ext.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
+      const dir = join(cfg.rootDir, 'maps');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), await readBody(req));
+      return send(res, 200, JSON.stringify({ name }));
+    }
+    const file = resolveMap(cfg, url.searchParams.get('id') ?? '');
+    const side = file?.replace(/\.vmf$/i, `.${kind}.json`);
+    if (!side || !existsSync(side)) return send(res, 404, JSON.stringify({ error: `no ${kind}` }));
+    send(res, 200, readFileSync(side));
+  };
+
+  const routes: Record<string, Route> = {
+    '/api/config': (_req, res) =>
+      send(res, 200, JSON.stringify({
+        installs: cfg.installs, install: cfg.install,
+        gameDirs: cfg.gameDirs, sdkBinDir: cfg.sdkBinDir, runGameDir: cfg.runGameDir, mod: cfg.mod,
+      })),
+
+    // Switches the active install (assets, entity definitions, compile and launch) and remembers it.
+    '/api/install': async (req, res) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      if (compiling) return send(res, 409, JSON.stringify({ error: 'Wait for the compile to finish' }));
+      const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
+      const target = cfg.installs.find((i) => i.dir === dir);
+      if (!target) return send(res, 400, JSON.stringify({ error: 'unknown install' }));
+      saveInstall(cfg.rootDir, target.dir);
+      load();
+      send(res, 200, JSON.stringify({ install: cfg.install }));
+    },
+
+    '/api/file': (_req, res, url) => {
+      const path = url.searchParams.get('path') ?? '';
+      const data = assets.read(path);
+      if (!data) return send(res, 404, JSON.stringify({ error: 'not found', path }));
+      send(res, 200, data, 'application/octet-stream');
+    },
+
+    '/api/list': (_req, res, url) => {
+      const folder = url.searchParams.get('folder') ?? '';
+      const ext = url.searchParams.get('ext') ?? '';
+      if (!insideGame(folder.replace(/^[\\/]+/, ''))) return send(res, 400, JSON.stringify({ error: 'invalid folder' }));
+      const key = folder + '|' + ext;
+      if (!listCache.has(key)) {
+        // The editor asks for a handful of folders; drop the oldest listing past that.
+        if (listCache.size >= LIST_CACHE_SIZE) listCache.delete(listCache.keys().next().value!);
+        listCache.set(key, assets.list(folder, ext));
+      }
+      send(res, 200, JSON.stringify(listCache.get(key)));
+    },
+
+    '/api/fgd': (_req, res) => {
+      if (!fgd) {
+        const file = cfg.gameDirs.map((g) => join(g, cfg.mod, `${cfg.mod}.fgd`)).find((p) => existsSync(p));
+        fgd = file ? [...loadFgd(file, cfg.sdkBinDir ? [cfg.sdkBinDir] : []).values()] : [];
+      }
+      send(res, 200, JSON.stringify(fgd));
+    },
+
+    '/api/models': (_req, res) => {
+      if (!models) {
+        const t0 = Date.now();
+        models = modelIndex(assets);
+        console.log(`[assets] ${models.length} models indexed in ${Date.now() - t0} ms`);
+      }
+      send(res, 200, JSON.stringify(models));
+    },
+
+    '/api/maps': (_req, res) => {
+      const maps: MapLocation[] = [];
+      for (const f of mapFolders(cfg)) {
+        for (const n of readdirSync(f.dir)) {
+          if (n.toLowerCase().endsWith('.vmf')) maps.push({ id: `${f.prefix}:${n}`, name: n, dir: f.dir });
+        }
+      }
+      send(res, 200, JSON.stringify(maps));
+    },
+
+    // Start screen: the newest maps (with mode and thumbnail), `include`d ones (the examples) and recover offers.
+    '/api/recent': (_req, res, url) => {
+      const limit = Math.max(1, Math.min(RECENT_MAX, Number(url.searchParams.get('limit')) || RECENT_MAX));
+      const files: (MapFile & { file: string })[] = [];
+      for (const f of mapFolders(cfg)) {
+        for (const n of readdirSync(f.dir)) {
+          const file = join(f.dir, n);
+          if (n.toLowerCase().endsWith('.vmf')) files.push({ id: `${f.prefix}:${n}`, name: n, mtime: mtimeOf(file), file });
+        }
+      }
+      const autosaves = files.filter((m) => m.id.startsWith('autosave:'));
+      const maps = newestFirst(files.filter((m) => !m.id.startsWith('autosave:')));
+      const include = (url.searchParams.get('include') ?? '').split(',').filter(Boolean);
+      const described = (m: (typeof files)[number]) => ({ id: m.id, name: m.name, mtime: m.mtime, dir: dirname(m.file), ...mapDetails(m.file, m.name, m.mtime) });
+      send(res, 200, JSON.stringify({
+        recent: maps.slice(0, limit).map(described),
+        include: maps.filter((m) => include.includes(m.id)).map(described),
+        offers: recoverOffers(autosaves, maps).map(({ name, autosave, saved }) => ({
+          name, autosave: { id: autosave.id, name: autosave.name, mtime: autosave.mtime },
+          saved: saved && { id: saved.id, name: saved.name, mtime: saved.mtime },
+        })),
+      }));
+    },
+
+    // What an autosave adds to its map's saved file (the recover card's summary).
+    '/api/recover': (_req, res, url) => {
+      const autosave = resolveMap(cfg, url.searchParams.get('autosave') ?? '');
+      const savedId = url.searchParams.get('saved');
+      const saved = savedId ? resolveMap(cfg, savedId) : null;
+      if (!autosave?.startsWith(join(cfg.rootDir, '.autosave')) || !existsSync(autosave) || (savedId && (!saved || !existsSync(saved)))) {
+        return send(res, 404, JSON.stringify({ error: 'autosave not found' }));
+      }
+      const diff = diffVmf(saved ? readFileSync(saved, 'latin1') : '', readFileSync(autosave, 'latin1'));
+      send(res, 200, JSON.stringify({ ...diff, summary: diffSummary(diff) }));
+    },
+
+    // Game install, map compiler and navmesh builder. Re-reads the config, so an SDK installed since shows up.
+    '/api/setup': (_req, res) => {
+      const fresh = loadConfig(root);
+      if (!compiling && (fresh.install !== cfg.install || fresh.sdkBinDir !== cfg.sdkBinDir)) load();
+      send(res, 200, JSON.stringify(setupCheck(cfg)));
+    },
+
+    // "Locate folder…": the folder with vbsp.exe (or the Alien Swarm folder above its bin/).
+    '/api/setup/sdk': async (req, res) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      if (compiling) return send(res, 409, JSON.stringify({ error: 'Wait for the compile to finish' }));
+      const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
+      const found = typeof dir === 'string' && dir.trim() ? [dir.trim(), join(dir.trim(), 'bin')].find((d) => existsSync(join(d, 'vbsp.exe'))) : undefined;
+      if (!found) return send(res, 400, JSON.stringify({ error: `No vbsp.exe in ${dir}` }));
+      saveSdkBinDir(cfg.rootDir, found);
+      load();
+      send(res, 200, JSON.stringify(setupCheck(cfg)));
+    },
+
+    '/api/map': (_req, res, url) => {
+      const file = resolveMap(cfg, url.searchParams.get('id') ?? '');
+      if (!file || !existsSync(file)) return send(res, 404, JSON.stringify({ error: 'map not found' }));
+      send(res, 200, readFileSync(file), 'text/plain; charset=utf-8');
+    },
+
+    // Files saved next to maps in maps/: the 2D sketch (<map>.sketch.json) and the mission flowchart (<map>.mission.json).
+    '/api/sketch': sidecar('sketch'),
+    '/api/mission': sidecar('mission'),
+
+    // Autosaves of unsaved work, listed in the map picker under "Autosaves".
+    '/api/autosave': async (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const name = (url.searchParams.get('name') ?? '').trim();
+      if (!/^[\w\- .]+\.vmf$/i.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
+      const dir = join(cfg.rootDir, '.autosave');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), await readBody(req));
+      send(res, 200, JSON.stringify({ id: `autosave:${name}` }));
+    },
+
+    // Saves always go to this repo's maps/ folder, so editing a game map never overwrites the game's copy.
+    '/api/map/save': async (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const name = (url.searchParams.get('name') ?? '').trim();
+      if (!/^[\w\- .]+\.vmf$/i.test(name) || name.includes('..')) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
+      const body = await readBody(req);
+      const dir = join(cfg.rootDir, 'maps');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), body);
+      send(res, 200, JSON.stringify({ id: `repo:${name}`, bytes: body.length }));
+    },
+
+    // Streams progress as newline-delimited JSON: {"kind":"step"|"out"|"warn"|"error"|"done","text":...}
+    '/api/compile': async (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      if (compiling) return send(res, 409, JSON.stringify({ error: 'A compile is already running' }));
+      const name = safeMapName(url.searchParams.get('name') ?? 'untitled');
+      const vmf = (await readBody(req)).toString('latin1');
+      if (compiling) return send(res, 409, JSON.stringify({ error: 'A compile is already running' }));
+      compiling = true;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      res.setHeader('Cache-Control', 'no-store');
+      const write = (kind: string, text: string) => res.write(JSON.stringify({ kind, text }) + '\n');
+      write('step', `Compiling ${name} against ${cfg.runGameDir}`);
+      try {
+        const r = await compileMap(cfg, name, vmf, {
+          quality: url.searchParams.get('quality') === 'final' ? 'final' : 'fast',
+          navmesh: url.searchParams.get('navmesh') !== '0',
+        }, write);
+        res.end(JSON.stringify({ kind: 'result', text: JSON.stringify({ ...r, name }) }) + '\n');
+      } catch (e) {
+        // The 200 header is out already: report the failure in the stream and close it.
+        console.error(e);
+        if (!res.writableEnded) {
+          write('error', `Compile failed: ${(e as Error).message}`);
+          res.end();
+        }
+      } finally {
+        compiling = false;
+      }
+    },
+
+    // Saves a MultiBlend material made in the editor to content/materials/she/blend/<name>.vmt. With ?new=1 an
+    // existing blend of that name is not overwritten (Save as new).
+    '/api/blend': async (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const def = blendFromBody(JSON.parse((await readBody(req)).toString('utf8')));
+      if (typeof def === 'string') return send(res, 400, JSON.stringify({ error: def }));
+      const types = detailTypes();
+      if (def.detailtype && types.length && !types.includes(def.detailtype)) return send(res, 400, JSON.stringify({ error: `Unknown sprite type ${def.detailtype}` }));
+      const rel = blendFile(def.name);
+      const file = join(contentDir(cfg), rel);
+      if (url.searchParams.get('new') === '1' && existsSync(file)) return send(res, 409, JSON.stringify({ error: `A blend named ${def.name} exists already` }));
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, blendVmt(def));
+      blendChanged(rel);
+      send(res, 200, JSON.stringify({ material: materialForBlend(def.name) }));
+    },
+
+    // Renames one of the editor's blends: {from, to}. Refuses to overwrite another blend.
+    '/api/blend/rename': async (req, res) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const { from, to } = JSON.parse((await readBody(req)).toString('utf8')) as { from?: unknown; to?: unknown };
+      if (typeof from !== 'string' || typeof to !== 'string') return send(res, 400, JSON.stringify({ error: 'from and to are needed' }));
+      const [a, b] = [blendFile(safeBlendName(from)), blendFile(safeBlendName(to))];
+      if (!existsSync(join(contentDir(cfg), a))) return send(res, 404, JSON.stringify({ error: `No blend named ${from}` }));
+      if (a !== b && existsSync(join(contentDir(cfg), b))) return send(res, 409, JSON.stringify({ error: `A blend named ${to} exists already` }));
+      renameSync(join(contentDir(cfg), a), join(contentDir(cfg), b));
+      blendChanged(a, b);
+      send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(to)) }));
+    },
+
+    // Deletes one of the editor's blends: {name}. The game's own blends (materials/blends) can't be reached.
+    '/api/blend/delete': async (req, res) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const { name } = JSON.parse((await readBody(req)).toString('utf8')) as { name?: unknown };
+      if (typeof name !== 'string') return send(res, 400, JSON.stringify({ error: 'name is needed' }));
+      const rel = blendFile(safeBlendName(name));
+      if (!existsSync(join(contentDir(cfg), rel))) return send(res, 404, JSON.stringify({ error: `No blend named ${name}` }));
+      rmSync(join(contentDir(cfg), rel));
+      blendChanged(rel);
+      send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(name)) }));
+    },
+
+    // Detail sprite types (%detailtype) from the game's detail.vbsp.
+    '/api/detailtypes': (_req, res) => send(res, 200, JSON.stringify(detailTypes())),
+
+    // Textures a blend layer can use: nature/, lostcoast/nature/ and concrete/ without normal, spec or tool maps,
+    // and without textures that carry alpha (leaves, skybox treelines), which would punch holes in a layer.
+    '/api/groundtextures': (_req, res) => {
+      groundTextures ??= GROUND_FOLDERS.flatMap((folder) => assets.list(folder, '.vtf'))
+        .filter((f) => !NOT_GROUND.test(f))
+        .filter((f) => {
+          const data = assets.read(f);
+          // Only the header is needed: don't keep ~80 MB of textures in the file cache.
+          assets.forget(f);
+          return !!data && !vtfHeaderHasAlpha(data);
+        })
+        .map((f) => f.replace(/^materials\//, '').replace(/\.vtf$/, ''));
+      send(res, 200, JSON.stringify(groundTextures));
+    },
+
+    // Mission list entry (maps/<name>.res) next to the compiled map.
+    '/api/mapres': async (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const name = safeMapName(url.searchParams.get('name') ?? '');
+      const mod = cfg.runGameDir ? join(cfg.runGameDir, cfg.mod, 'maps') : null;
+      if (!mod) return send(res, 500, JSON.stringify({ error: 'no game folder' }));
+      mkdirSync(mod, { recursive: true });
+      writeFileSync(join(mod, `${name}.res`), await readBody(req));
+      send(res, 200, JSON.stringify({ name }));
+    },
+
+    '/api/launch': (req, res, url) => {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
+      const name = safeMapName(url.searchParams.get('name') ?? '');
+      send(res, launchGame(cfg, name) ? 200 : 500, JSON.stringify({ name }));
+    },
+
+    ...extraRoutes({ get cfg() { return cfg; }, get assets() { return assets; } }),
+  };
+
+  return async (req, res, next) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const route = routes[url.pathname];
+    if (!route) return next();
+    const refused = refuseReason(req);
+    if (refused) return send(res, 403, JSON.stringify({ error: refused }));
+    try {
+      await route(req, res, url);
+    } catch (e) {
+      console.error(e);
+      send(res, e instanceof BodyTooLarge ? 413 : 500, JSON.stringify({ error: (e as Error).message }));
+    }
   };
 }
 
