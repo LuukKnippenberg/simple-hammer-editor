@@ -8,3 +8,6 @@ editor.config.json
 *.log
 # Screenshots from the demo scripts (regenerated locally, referenced by the README)
 docs/screenshots/
+.electron-app/
+.electron-project/
+out/

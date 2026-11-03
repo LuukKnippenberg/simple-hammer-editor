@@ -11,13 +11,15 @@
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run",
     "screenshot": "node scripts/screenshot.mjs",
-    "electron": "electron ."
+    "electron": "electron .",
+    "electron:pack": "node scripts/electron-pack.mjs"
   },
   "dependencies": {
     "three": "^0.186.1",
     "three-mesh-bvh": "^0.9.17"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.0",
     "@types/node": "^24.0.0",
     "@types/three": "^0.186.0",
     "electron": "44.9.1",
