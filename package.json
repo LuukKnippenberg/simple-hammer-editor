@@ -16,7 +16,8 @@
     "check": "tsc --noEmit && vitest run",
     "screenshot": "node scripts/screenshot.mjs",
     "electron": "electron .",
-    "electron:pack": "node scripts/electron-pack.mjs"
+    "electron:pack": "node scripts/electron-pack.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "dependencies": {
     "three": "^0.186.1",

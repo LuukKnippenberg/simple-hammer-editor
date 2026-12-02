@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+- Added the license texts of the editor and the libraries it uses to the desktop app
+
+### Changed
+- The desktop app ships only the Sofia and Garden District examples, so your maps folder no longer fills with test maps on first start
+- The desktop app is about 110 MB smaller on disk
+
 ## 0.2.0 - 2026-12-02
 
 ### Added
