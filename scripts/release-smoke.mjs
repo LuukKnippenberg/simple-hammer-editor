@@ -1,4 +1,4 @@
-// Packaged-app smoke test: starts out/Simple Hammer Editor-win32-x64 with empty user and maps folders (a first start)
+// Packaged-app smoke test: starts out/Lambda Wars Level Editor with empty user and maps folders (a first start)
 // and checks that the release has what the editor needs: the shipped example maps are copied to the maps folder and
 // shown on the start screen and under Recent, an example opens as a copy, the New-map wizard makes a map, the
 // bundled blends and the game's assets are found. Needs a Lambda Wars install for the asset check. Removes its

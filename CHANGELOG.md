@@ -4,8 +4,10 @@
 
 ### Added
 - Added the license texts of the editor and the libraries it uses to the desktop app
+- Added an upload script that puts the desktop app on Steam as a tool next to Lambda Wars
 
 ### Changed
+- The packaged desktop app's folder is now called Lambda Wars Level Editor
 - The desktop app ships only the Sofia and Garden District examples, so your maps folder no longer fills with test maps on first start
 - The desktop app is about 110 MB smaller on disk
 

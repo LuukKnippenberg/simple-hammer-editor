@@ -1,4 +1,4 @@
-// Packages the editor as a folder app (out/Simple Hammer Editor-win32-x64/) that runs without Vite.
+// Packages the editor as a folder app (out/Lambda Wars Level Editor/) that runs without Vite.
 // 1. vite build -> dist/ (the page). 2. the standalone server bundled into one ESM file (no node_modules needed).
 // 3. stage main.mjs + server + dist, 4. @electron/packager with the files release/manifest.json lists as
 // resources/project (example maps, bundled blends) and resources/licenses. 5. release-check.mjs checks the result.
@@ -6,10 +6,10 @@
 // RELEASE=1 refuses listed files that differ from the commit (for builds that get uploaded).
 import { build } from 'vite';
 import { packager } from '@electron/packager';
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { root } from './browser.mjs';
-import { RUNTIME_LIST, checkRelease, contentsDiff, droppedLocale, manifest, projectFiles } from './release-check.mjs';
+import { APP_DIR, RUNTIME_LIST, checkRelease, contentsDiff, droppedLocale, manifest, projectFiles } from './release-check.mjs';
 
 // Check the manifest first: a listed file that is missing fails before the slow steps.
 const { files, unmatched, dirty } = projectFiles();
@@ -60,12 +60,19 @@ const electronFiles = ({ buildPath }) => {
   for (const rel of list) if (droppedLocale(rel)) rmSync(join(buildPath, rel));
 };
 
-const [out] = await packager({
-  dir: stage, out: join(root, 'out'), overwrite: true, asar: true, platform: 'win32', arch: 'x64',
+// The packager writes `<name>-win32-x64` into its own folder; the result is then moved to APP_DIR.
+const packagerOut = join(root, 'out', '.packager');
+rmSync(packagerOut, { recursive: true, force: true });
+const [packed] = await packager({
+  dir: stage, out: packagerOut, overwrite: true, asar: true, platform: 'win32', arch: 'x64',
   name: 'Simple Hammer Editor', executableName: 'simple-hammer-editor', prune: false,
   extraResource: [join(extra, 'project'), join(extra, 'licenses')], afterExtract: [electronFiles],
   electronVersion: (await import('electron/package.json', { with: { type: 'json' } })).default.version,
 });
+const out = APP_DIR;
+rmSync(out, { recursive: true, force: true });
+renameSync(packed, out);
+rmSync(packagerOut, { recursive: true, force: true });
 console.log(out);
 
 const { errors, listing, sizes } = checkRelease(out);

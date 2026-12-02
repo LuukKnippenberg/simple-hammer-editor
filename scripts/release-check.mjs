@@ -1,6 +1,6 @@
 // What the desktop app ships: release/manifest.json is the allow-list (see release/README.md). electron-pack.mjs
 // stages from it; this script checks a packed app against it and lists what changed since the last release.
-//   npm run release:check              check out/Simple Hammer Editor-win32-x64, print the change list
+//   npm run release:check              check out/Lambda Wars Level Editor, print the change list
 //   npm run release:check -- --update  also rewrite release/contents.txt (done in the release commit)
 // Exits non-zero when the package holds a file the manifest doesn't list, a listed file is missing, a part is over
 // its budget, or a start-screen example isn't shipped.
@@ -11,7 +11,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const APP_DIR = join(root, 'out', 'Simple Hammer Editor-win32-x64');
+/** The packed app. Its folder name is what Steam installs it as (the depot's root holds its contents). */
+export const APP_DIR = join(root, 'out', 'Lambda Wars Level Editor');
 /** Files of the Electron download, written by electron-pack.mjs when it unpacks Electron. */
 export const RUNTIME_LIST = join(root, 'out', 'electron-runtime.json');
 const CONTENTS = join(root, 'release', 'contents.txt');

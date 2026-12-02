@@ -8,6 +8,8 @@ coverage/
 .electron-app/
 .electron-project/
 /out/
+# Steam upload: the generated build file and steamcmd logs (npm run steam:build)
+/.steam-build/
 .claude/
 editor.config.json
 # Vite's local env files (.env.local, .env.*.local)
