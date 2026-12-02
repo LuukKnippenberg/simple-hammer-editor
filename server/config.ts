@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseKeyValues } from '../src/vmf/keyvalues.ts';
 
@@ -25,8 +25,39 @@ export interface EditorConfig {
   sdkBinDir: string | null;
   /** Same as `install`; kept under its old name for the compile code. */
   runGameDir: string | null;
-  /** Folder of this project. */
+  /** The editor's own files, read only: content/ (bundled blends) and the example maps in maps/. */
   rootDir: string;
+  /** Where the editor writes: editor.config.json, .autosave/, .compile/ and content/ (blends made in the editor). */
+  userDir: string;
+  /** Where maps are saved (map ids `repo:<name>`), with their .sketch.json and .mission.json files. */
+  mapsDir: string;
+}
+
+/**
+ * Where the editor reads and writes. A clone uses its own folder for everything (`user` and `maps` default to
+ * `root` and `root/maps`). An installed app (Steam replaces its folder on updates) passes writable folders apart.
+ */
+export interface EditorDirs {
+  root: string;
+  user?: string;
+  maps?: string;
+}
+
+/** Fills in the defaults: everything inside `root`. */
+export function editorDirs(dirs: string | EditorDirs): Required<EditorDirs> {
+  const d = typeof dirs === 'string' ? { root: dirs } : dirs;
+  const user = d.user ?? d.root;
+  return { root: d.root, user, maps: d.maps ?? join(user, 'maps') };
+}
+
+/**
+ * Seeds an empty maps folder with the bundled example maps, the first time an installed app starts. Never
+ * overwrites: a folder that exists already (even empty, after the user deleted the examples) is left alone.
+ */
+export function seedMaps(dirs: Required<EditorDirs>): void {
+  const bundled = join(dirs.root, 'maps');
+  if (samePath(bundled, dirs.maps) || existsSync(dirs.maps) || !existsSync(bundled)) return;
+  cpSync(bundled, dirs.maps, { recursive: true });
 }
 
 interface UserConfig {
@@ -90,10 +121,10 @@ function firstExisting(paths: string[]): string | null {
   return paths.find((p) => existsSync(p)) ?? null;
 }
 
-const configFile = (rootDir: string) => join(rootDir, 'editor.config.json');
+const configFile = (userDir: string) => join(userDir, 'editor.config.json');
 
-function readUserConfig(rootDir: string): UserConfig {
-  const file = configFile(rootDir);
+function readUserConfig(userDir: string): UserConfig {
+  const file = configFile(userDir);
   if (!existsSync(file)) return {};
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
@@ -109,8 +140,9 @@ function describe(dir: string, name?: string): Install {
   return { name: name ?? `${basename(dir)}${hasVpks ? '' : ' (dev)'}`, dir: resolve(dir), hasVpks };
 }
 
-export function loadConfig(rootDir: string): EditorConfig {
-  const user = readUserConfig(rootDir);
+export function loadConfig(where: string | EditorDirs): EditorConfig {
+  const paths = editorDirs(where);
+  const user = readUserConfig(paths.user);
   const mod = user.mod ?? 'lambdawars';
 
   const installs: Install[] = [];
@@ -146,23 +178,26 @@ export function loadConfig(rootDir: string): EditorConfig {
     searchDirs: user.searchDirs ?? ['lambdawars', 'swarm', 'swarm_base', 'platform'],
     sdkBinDir,
     runGameDir: install,
-    rootDir,
+    rootDir: paths.root,
+    userDir: paths.user,
+    mapsDir: paths.maps,
   };
 }
 
 /** Stores the active install in editor.config.json, keeping the file's other settings. */
-export function saveInstall(rootDir: string, dir: string): void {
-  const user = readUserConfig(rootDir);
+export function saveInstall(userDir: string, dir: string): void {
+  const user = readUserConfig(userDir);
   user.install = dir.replace(/\\/g, '/');
   delete user.runGameDir;
-  writeUserConfig(rootDir, user);
+  writeUserConfig(userDir, user);
 }
 
 /** Stores the compile tools' folder (from the start screen's "Locate folder…"), keeping the file's other settings. */
-export function saveSdkBinDir(rootDir: string, dir: string): void {
-  writeUserConfig(rootDir, { ...readUserConfig(rootDir), sdkBinDir: dir.replace(/\\/g, '/') });
+export function saveSdkBinDir(userDir: string, dir: string): void {
+  writeUserConfig(userDir, { ...readUserConfig(userDir), sdkBinDir: dir.replace(/\\/g, '/') });
 }
 
-function writeUserConfig(rootDir: string, user: UserConfig): void {
-  writeFileSync(configFile(rootDir), JSON.stringify(user, null, 2) + '\n');
+function writeUserConfig(userDir: string, user: UserConfig): void {
+  mkdirSync(userDir, { recursive: true });
+  writeFileSync(configFile(userDir), JSON.stringify(user, null, 2) + '\n');
 }

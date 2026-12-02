@@ -2,9 +2,9 @@ import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { loadConfig, saveInstall, saveSdkBinDir, type EditorConfig } from './config.ts';
+import { editorDirs, loadConfig, saveInstall, saveSdkBinDir, seedMaps, type EditorConfig, type EditorDirs } from './config.ts';
 import { diffSummary, diffVmf, heightThumb, mapMode, mtimeOf, newestFirst, recoverOffers, setupCheck, THUMB_H, THUMB_W, type MapFile } from './mapInfo.ts';
-import { AssetFS, contentDir, insideGame } from './assets.ts';
+import { AssetFS, contentDir, contentFile, insideGame } from './assets.ts';
 import { loadFgd, type FgdClass } from './fgd.ts';
 import { modelIndex, type ModelEntry } from './models.ts';
 import { compileMap, launchGame, safeMapName } from './compile.ts';
@@ -19,12 +19,14 @@ export interface MapLocation {
   dir: string;
 }
 
-/** Folders VMFs are listed from: the repo's `maps/` and each game root's `mapsrc/`. */
+/** Folders VMFs are listed from: the editor's maps folder, its autosaves and each game root's `mapsrc/`. */
 export function mapFolders(cfg: EditorConfig): { prefix: string; dir: string }[] {
-  const out = [{ prefix: 'repo', dir: join(cfg.rootDir, 'maps') }, { prefix: 'autosave', dir: join(cfg.rootDir, '.autosave') }];
+  const out = [{ prefix: 'repo', dir: cfg.mapsDir }, { prefix: 'autosave', dir: autosaveDir(cfg) }];
   cfg.installs.forEach((g, i) => out.push({ prefix: `game${i}`, dir: join(g.dir, cfg.mod, 'mapsrc') }));
   return out.filter((f) => existsSync(f.dir));
 }
+
+const autosaveDir = (cfg: EditorConfig) => join(cfg.userDir, '.autosave');
 
 export function resolveMap(cfg: EditorConfig, id: string): string | null {
   const [prefix, name] = id.split(':');
@@ -147,9 +149,12 @@ export function editorServer(extraRoutes: ExtraRoutes = () => ({})): Plugin {
 
 /**
  * The editor's /api routes as a connect-style middleware: the Vite dev server mounts it (above), and a server without
- * Vite (`electron/`, the packaged app) can too. `root` is the project folder: editor.config.json, maps/, content/.
+ * Vite (`electron/`, the packaged app) can too. A string is the project folder (editor.config.json, maps/, content/);
+ * an installed app passes its writable folders apart (see `EditorDirs`).
  */
-export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): Middleware {
+export function editorApi(where: string | EditorDirs, extraRoutes: ExtraRoutes = () => ({})): Middleware {
+  const root = editorDirs(where);
+  seedMaps(root);
   let cfg!: EditorConfig;
   let assets!: AssetFS;
   const listCache = new Map<string, string[]>();
@@ -178,12 +183,18 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
     listCache.clear();
   };
 
+  /** Why a blend can't be renamed or deleted: there is none, or it is one bundled with the editor (read only). */
+  const userBlendMissing = (rel: string, name: string): { status: number; error: string } | null =>
+    existsSync(join(contentDir(cfg), rel)) ? null
+      : contentFile(cfg, rel) ? { status: 409, error: `${name} comes with the editor and can't be changed; save it as a new blend instead` }
+      : { status: 404, error: `No blend named ${name}` };
+
   const sidecar = (kind: string): Route => async (req, res, url) => {
     const ext = new RegExp(`^[\\w\\- .]+\\.${kind}\\.json$`, 'i');
     if (req.method === 'POST') {
       const name = (url.searchParams.get('name') ?? '').trim();
       if (!ext.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
-      const dir = join(cfg.rootDir, 'maps');
+      const dir = cfg.mapsDir;
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), await readBody(req));
       return send(res, 200, JSON.stringify({ name }));
@@ -208,7 +219,7 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
       const target = cfg.installs.find((i) => i.dir === dir);
       if (!target) return send(res, 400, JSON.stringify({ error: 'unknown install' }));
-      saveInstall(cfg.rootDir, target.dir);
+      saveInstall(cfg.userDir, target.dir);
       load();
       send(res, 200, JSON.stringify({ install: cfg.install }));
     },
@@ -289,7 +300,7 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       const autosave = resolveMap(cfg, url.searchParams.get('autosave') ?? '');
       const savedId = url.searchParams.get('saved');
       const saved = savedId ? resolveMap(cfg, savedId) : null;
-      if (!autosave?.startsWith(join(cfg.rootDir, '.autosave')) || !existsSync(autosave) || (savedId && (!saved || !existsSync(saved)))) {
+      if (!autosave?.startsWith(autosaveDir(cfg)) || !existsSync(autosave) || (savedId && (!saved || !existsSync(saved)))) {
         return send(res, 404, JSON.stringify({ error: 'autosave not found' }));
       }
       const diff = diffVmf(saved ? readFileSync(saved, 'latin1') : '', readFileSync(autosave, 'latin1'));
@@ -310,7 +321,7 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       const { dir } = JSON.parse((await readBody(req)).toString('utf8')) as { dir?: string };
       const found = typeof dir === 'string' && dir.trim() ? [dir.trim(), join(dir.trim(), 'bin')].find((d) => existsSync(join(d, 'vbsp.exe'))) : undefined;
       if (!found) return send(res, 400, JSON.stringify({ error: `No vbsp.exe in ${dir}` }));
-      saveSdkBinDir(cfg.rootDir, found);
+      saveSdkBinDir(cfg.userDir, found);
       load();
       send(res, 200, JSON.stringify(setupCheck(cfg)));
     },
@@ -330,19 +341,19 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
       const name = (url.searchParams.get('name') ?? '').trim();
       if (!/^[\w\- .]+\.vmf$/i.test(name)) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
-      const dir = join(cfg.rootDir, '.autosave');
+      const dir = autosaveDir(cfg);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), await readBody(req));
       send(res, 200, JSON.stringify({ id: `autosave:${name}` }));
     },
 
-    // Saves always go to this repo's maps/ folder, so editing a game map never overwrites the game's copy.
+    // Saves always go to the editor's maps folder, so editing a game map never overwrites the game's copy.
     '/api/map/save': async (req, res, url) => {
       if (req.method !== 'POST') return send(res, 405, JSON.stringify({ error: 'POST only' }));
       const name = (url.searchParams.get('name') ?? '').trim();
       if (!/^[\w\- .]+\.vmf$/i.test(name) || name.includes('..')) return send(res, 400, JSON.stringify({ error: 'invalid file name' }));
       const body = await readBody(req);
-      const dir = join(cfg.rootDir, 'maps');
+      const dir = cfg.mapsDir;
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), body);
       send(res, 200, JSON.stringify({ id: `repo:${name}`, bytes: body.length }));
@@ -389,7 +400,7 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       if (def.detailtype && types.length && !types.includes(def.detailtype)) return send(res, 400, JSON.stringify({ error: `Unknown sprite type ${def.detailtype}` }));
       const rel = blendFile(def.name);
       const file = join(contentDir(cfg), rel);
-      if (url.searchParams.get('new') === '1' && existsSync(file)) return send(res, 409, JSON.stringify({ error: `A blend named ${def.name} exists already` }));
+      if (url.searchParams.get('new') === '1' && contentFile(cfg, rel)) return send(res, 409, JSON.stringify({ error: `A blend named ${def.name} exists already` }));
       mkdirSync(join(file, '..'), { recursive: true });
       writeFileSync(file, blendVmt(def));
       blendChanged(rel);
@@ -402,8 +413,9 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       const { from, to } = JSON.parse((await readBody(req)).toString('utf8')) as { from?: unknown; to?: unknown };
       if (typeof from !== 'string' || typeof to !== 'string') return send(res, 400, JSON.stringify({ error: 'from and to are needed' }));
       const [a, b] = [blendFile(safeBlendName(from)), blendFile(safeBlendName(to))];
-      if (!existsSync(join(contentDir(cfg), a))) return send(res, 404, JSON.stringify({ error: `No blend named ${from}` }));
-      if (a !== b && existsSync(join(contentDir(cfg), b))) return send(res, 409, JSON.stringify({ error: `A blend named ${to} exists already` }));
+      const refused = userBlendMissing(a, from);
+      if (refused) return send(res, refused.status, JSON.stringify({ error: refused.error }));
+      if (a !== b && contentFile(cfg, b)) return send(res, 409, JSON.stringify({ error: `A blend named ${to} exists already` }));
       renameSync(join(contentDir(cfg), a), join(contentDir(cfg), b));
       blendChanged(a, b);
       send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(to)) }));
@@ -415,7 +427,8 @@ export function editorApi(root: string, extraRoutes: ExtraRoutes = () => ({})): 
       const { name } = JSON.parse((await readBody(req)).toString('utf8')) as { name?: unknown };
       if (typeof name !== 'string') return send(res, 400, JSON.stringify({ error: 'name is needed' }));
       const rel = blendFile(safeBlendName(name));
-      if (!existsSync(join(contentDir(cfg), rel))) return send(res, 404, JSON.stringify({ error: `No blend named ${name}` }));
+      const refused = userBlendMissing(rel, name);
+      if (refused) return send(res, refused.status, JSON.stringify({ error: refused.error }));
       rmSync(join(contentDir(cfg), rel));
       blendChanged(rel);
       send(res, 200, JSON.stringify({ material: materialForBlend(safeBlendName(name)) }));
