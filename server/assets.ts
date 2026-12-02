@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { VpkArchive } from './vpk.ts';
 import type { EditorConfig } from './config.ts';
 
@@ -11,8 +11,22 @@ const gamePath = (path: string) => path.toLowerCase().replace(/\\/g, '/').replac
 /** False for paths that could leave the search roots: `..` segments and drive letters (`c:/...`). */
 export const insideGame = (key: string) => !key.includes('..') && !key.includes(':');
 
-/** Content made in the editor (MultiBlend materials), laid out like a game folder and packed into maps that use it. */
-export const contentDir = (cfg: EditorConfig) => join(cfg.rootDir, 'content');
+/**
+ * Content made in the editor (MultiBlend materials), laid out like a game folder and packed into maps that use it.
+ * New blends are written here, in the user folder.
+ */
+export const contentDir = (cfg: EditorConfig) => join(cfg.userDir, 'content');
+
+/** Where editor content is read from: the user's own first, then the blends bundled with the editor. */
+export function contentDirs(cfg: EditorConfig): string[] {
+  const user = contentDir(cfg), bundled = join(cfg.rootDir, 'content');
+  return resolve(user).toLowerCase() === resolve(bundled).toLowerCase() ? [user] : [user, bundled];
+}
+
+/** The file behind a content path (`materials/she/blend/x.vmt`), user's copy first, or null. */
+export function contentFile(cfg: EditorConfig, rel: string): string | null {
+  return contentDirs(cfg).map((d) => join(d, rel)).find((f) => existsSync(f)) ?? null;
+}
 
 /**
  * Resolves game-relative paths (`materials/brick/brick01.vtf`) against the same search order the
@@ -24,7 +38,7 @@ export class AssetFS {
   private cache = new Map<string, Buffer | null>();
 
   constructor(cfg: EditorConfig) {
-    this.sources.push({ kind: 'dir', root: contentDir(cfg) });
+    for (const root of contentDirs(cfg)) this.sources.push({ kind: 'dir', root });
     for (const sub of cfg.searchDirs) {
       for (const game of cfg.gameDirs) {
         const dir = join(game, sub);
