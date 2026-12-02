@@ -123,7 +123,8 @@ export function checkRelease(appDir = APP_DIR) {
 }
 
 const toText = (listing) => listing.map((f) => `${f.size}\t${stable(f.path)}`).join('\n') + '\n';
-const fromText = (text) => new Map(text.split('\n').filter(Boolean).map((l) => { const [s, p] = l.split('\t'); return [p, Number(s)]; }));
+// A Windows checkout may have turned the line ends into CRLF.
+const fromText = (text) => new Map(text.split(/\r?\n/).filter(Boolean).map((l) => { const [s, p] = l.split('\t'); return [p, Number(s)]; }));
 
 /** What changed against release/contents.txt: added, removed, and files whose size moved by more than 5%. */
 export function contentsDiff(listing) {
