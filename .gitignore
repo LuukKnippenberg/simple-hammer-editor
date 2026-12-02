@@ -54,3 +54,7 @@ maps/*
 Thumbs.db
 desktop.ini
 .DS_Store
+# Electron spike: staged app, staged project and packaged output
+.electron-app/
+.electron-project/
+out/
