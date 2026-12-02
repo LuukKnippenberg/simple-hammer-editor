@@ -4,7 +4,7 @@ import type { Editor } from '../editor.ts';
 import { applyMaterial, BRUSH_CLASSES, deleteSelection, duplicateSelection, moveToWorld, tieToEntity } from '../edit/actions.ts';
 import { remapSolid } from '../edit/brushes.ts';
 import { h, toast } from './dom.ts';
-import { buildingsFromSelection, deleteBlock, duplicateBlock, regenerateBlock, selectBlock, selectedBlocks } from '../gen/buildingAction.ts';
+import { buildingsFromSelection, deleteBlock, duplicateBlock, regenerateBlock, selectBlock, selectedBlocks, turnBlockBy } from '../gen/buildingAction.ts';
 import { blockFinder, blockOf } from '../gen/buildingStore.ts';
 import type { BuildingOptions } from '../gen/buildings.ts';
 import { buildingSheet, type BuildingRow } from './buildingOptions.ts';
@@ -25,7 +25,7 @@ import { soundBrowser } from './soundBrowser.ts';
 import { audio } from '../audio/engine.ts';
 import { presetsFor } from '../lw/soundPresets.ts';
 import { addPreset } from '../edit/presetAction.ts';
-import { poiEditor, selectedPoi } from './poiPanel.ts';
+import { poiEditor, rotationRow, selectedPoi } from './poiPanel.ts';
 import { duplicatePoi, selectedPois } from '../gen/poi/action.ts';
 import { cinemaInspector } from './cinemaPanel.ts';
 import { deleteRooms, regenerateRooms, selectedRooms } from '../gen/rooms/action.ts';
@@ -45,6 +45,13 @@ import { stairsSheet } from './stairsOptions.ts';
 import type { GenerateTool } from '../edit/generateTool.ts';
 import { VmfDocument } from '../vmf/map.ts';
 import { snapMoveSection } from './snapMovePanel.ts';
+import { deleteFence, duplicateFence, regenerateFence, selectedFences } from '../gen/fenceAction.ts';
+import { fenceOf } from '../gen/fenceStore.ts';
+import { fencePatch } from '../gen/fences.ts';
+import { fenceKey, continueFence } from '../edit/fencePath.ts';
+import type { FenceTool } from '../edit/fenceTool.ts';
+import { fenceDoorwaysSection, fencePointsSection, fenceSheet } from './fenceOptions.ts';
+import { fenceTuneSummary } from '../edit/generateTool.ts';
 
 /** Properties of the selection: entity keyvalues (typed from the FGD) or brush size and materials. */
 export function mountInspector(editor: Editor): HTMLElement {
@@ -72,7 +79,7 @@ export function mountInspector(editor: Editor): HTMLElement {
     if (pois.length) {
       panel.append(h('div.section', {}, h('h3', {}, 'Selection'),
         h('div', {}, pois.length > 1 ? `${pois.length} points of interest` : 'Point of interest'),
-        h('p.hint', {}, 'Drag the gizmo to move (W) or resize (R) it. The comma and period keys turn it, Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
+        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
         pois.length === 1 ? h('div.row', {}, h('button', { onclick: () => duplicatePoi(editor, pois[0]) }, 'Duplicate')) : null));
       if (pois.length === 1) { const poiSheet = poiEditor(editor, pois[0]); if (poiSheet) panel.append(poiSheet); }
       return;
@@ -82,7 +89,7 @@ export function mountInspector(editor: Editor): HTMLElement {
     if (blocks.length) {
       panel.append(h('div.section', {}, h('h3', {}, 'Selection'),
         h('div', {}, blocks.length > 1 ? `${blocks.length} blocks of buildings` : LAYOUT_LABEL[blockOf(blocks[0])?.options.layout ?? 'block']),
-        h('p.hint', {}, 'Drag the gizmo to move (W) or resize (R) it; it is rebuilt to fit, with the street dressing of the blocks generated with it. Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
+        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it; it is rebuilt to fit, with the street dressing of the blocks generated with it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
         blocks.length === 1 ? h('div.row', {}, h('button', { onclick: () => duplicateBlock(editor, blocks[0]) }, 'Duplicate')) : null));
       const blockSheet = blocks.length === 1 && blockPanel(editor, blocks[0]);
       if (blockSheet) panel.append(blockSheet);
@@ -92,6 +99,12 @@ export function mountInspector(editor: Editor): HTMLElement {
     const stairs = selectedStairs(editor);
     if (stairs.length) {
       panel.append(...stairsPanel(editor, stairs));
+      return;
+    }
+    // Fence handles stand for their fences.
+    const fences = selectedFences(editor);
+    if (fences.length) {
+      panel.append(...fencePanel(editor, fences));
       return;
     }
     // Interior building handles stand for their buildings.
@@ -360,6 +373,28 @@ function stairsPanel(editor: Editor, details: MapEntity[]): HTMLElement[] {
   return [head, points, sheet];
 }
 
+/**
+ * A selected fence: what it is, the same option sheet as the Tune step (every change rebuilds it), its points (the
+ * pins' Points list) and its doorways. Add points carries on placing points on it with the Fence tool.
+ */
+function fencePanel(editor: Editor, details: MapEntity[]): HTMLElement[] {
+  const one = details.length === 1 ? details[0] : null;
+  const spec = one ? fenceOf(one) : null;
+  const head = h('div.section', {}, h('h3', {}, 'Selection'),
+    h('div', {}, details.length > 1 ? `${details.length} fences` : '🚧 Fence'),
+    h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. Drag a doorway chip along the fence. The gizmo moves the whole fence (W). Ctrl+D duplicates, Delete removes it (or the picked point). Hide the handles (Handles in the view bar) to pick single props and brushes.'));
+  if (!one || !spec) return [head];
+  head.append(h('div.gen-summary', {}, fenceTuneSummary(one)),
+    h('div.row', {},
+      h('button.primary', { title: 'Click more points from the last one; Shift+click a pin to branch from it', onclick: () => continueFence(editor, one, -1) }, 'Add points…'),
+      h('button', { onclick: () => duplicateFence(editor, one) }, 'Duplicate'),
+      h('button', { onclick: () => deleteFence(editor, one) }, 'Delete')));
+  const sheet = h('div.section', {}, h('h3', {}, 'Fence'), ...fenceSheet(spec, (patch) => regenerateFence(editor, one, fencePatch(spec, patch))));
+  const pins = editor.tools.select.pins;
+  const target = pins.target?.key === fenceKey(spec.uid) && editor.tools.current === editor.tools.select ? pins.target : null;
+  return [head, sheet, fencePointsSection(editor, fenceKey(spec.uid)), fenceDoorwaysSection(target, (editor.tools.tools.fence as FenceTool).placedDoors, spec)];
+}
+
 const LAYOUT_LABEL = { block: 'Block of buildings', single: 'Building', house: 'Simple interior building' } as const;
 /** The building sheet's Extras stay folded or open while the panel re-renders. */
 const folds = { more: false, extras: false };
@@ -391,6 +426,8 @@ function blockPanel(editor: Editor, block: MapEntity): HTMLElement | null {
   return h('div.section', {}, h('h3', {}, stored.options.layout === 'house' ? '🏚 Simple interior building' : stored.options.layout === 'single' ? '🏠 Building' : '🏢 Buildings'),
     h('p.hint', {}, `${rect.x1 - rect.x0} × ${rect.y1 - rect.y0} units. Change the settings and press Regenerate.`),
     draftSheet(options),
+    rotationRow(stored.angle ?? 0, (angle) => turnBlockBy(editor, block, angle - (stored.angle ?? 0)),
+      'Turns the block about its centre (a quarter turn generates it anew to fit). Type any angle, or turn the selected block with the rotate gizmo (E: 15° steps, Shift: free). At an angle it gets its own lamps and trees but no cables across to the blocks generated with it', 'relative'),
     h('div.row', {},
       h('button.primary', { title: 'Rebuild with these settings', onclick: () => rebuild('Regenerate buildings') }, 'Regenerate'),
       h('button', { title: 'Same settings, new seed', onclick: () => { options.seed = Math.floor(Math.random() * 100000); rebuild('Re-roll buildings'); } }, 'Re-roll'),
