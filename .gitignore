@@ -1,6 +1,13 @@
 node_modules/
 dist/
 coverage/
+# Other build output: the CEF build (SHE_LEGACY=1 vite build), the game build (npm run build:game) and the Electron
+# app (staged app, staged project, packaged output)
+/dist-c63/
+/build/
+.electron-app/
+.electron-project/
+/out/
 .claude/
 editor.config.json
 # Vite's local env files (.env.local, .env.*.local)
@@ -54,7 +61,3 @@ maps/*
 Thumbs.db
 desktop.ini
 .DS_Store
-# Electron spike: staged app, staged project and packaged output
-.electron-app/
-.electron-project/
-out/
