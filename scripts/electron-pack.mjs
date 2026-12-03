@@ -6,7 +6,8 @@
 // RELEASE=1 refuses listed files that differ from the commit (for builds that get uploaded).
 import { build } from 'vite';
 import { packager } from '@electron/packager';
-import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { root } from './browser.mjs';
 import { APP_DIR, RUNTIME_LIST, checkRelease, contentsDiff, droppedLocale, manifest, projectFiles } from './release-check.mjs';
@@ -36,11 +37,16 @@ writeFileSync(join(stage, 'package.json'), JSON.stringify({ name: 'simple-hammer
 
 // The editor's own files, as the manifest lists them. Only files git tracks, so local maps and a developer's
 // editor.config.json (with their paths) stay out of the build.
+// Each file gets the time of the last commit that changed it: Recent shows a map's file time, and a checkout or a
+// copy would make that the build's time. A file changed since its commit keeps its own time.
+const committedAt = (rel) => Number(execFileSync('git', ['log', '-1', '--format=%ct', '--', rel], { cwd: root, encoding: 'utf8' }).trim());
 const extra = join(root, '.electron-project');
 rmSync(extra, { recursive: true, force: true });
 for (const rel of files) {
-  mkdirSync(dirname(join(extra, 'project', rel)), { recursive: true });
-  cpSync(join(root, rel), join(extra, 'project', rel));
+  const to = join(extra, 'project', rel);
+  mkdirSync(dirname(to), { recursive: true });
+  cpSync(join(root, rel), to, { preserveTimestamps: true });
+  if (!dirty.includes(rel)) utimesSync(to, committedAt(rel), committedAt(rel));
 }
 mkdirSync(join(extra, 'licenses'), { recursive: true });
 for (const [name, from] of Object.entries(manifest.licenses)) cpSync(join(root, from), join(extra, 'licenses', name));

@@ -53,11 +53,12 @@ export function editorDirs(dirs: string | EditorDirs): Required<EditorDirs> {
 /**
  * Seeds an empty maps folder with the bundled example maps, the first time an installed app starts. Never
  * overwrites: a folder that exists already (even empty, after the user deleted the examples) is left alone.
+ * The copies keep the bundled files' times (when each example was last changed), which Recent shows.
  */
 export function seedMaps(dirs: Required<EditorDirs>): void {
   const bundled = join(dirs.root, 'maps');
   if (samePath(bundled, dirs.maps) || existsSync(dirs.maps) || !existsSync(bundled)) return;
-  cpSync(bundled, dirs.maps, { recursive: true });
+  cpSync(bundled, dirs.maps, { recursive: true, preserveTimestamps: true });
 }
 
 interface UserConfig {
