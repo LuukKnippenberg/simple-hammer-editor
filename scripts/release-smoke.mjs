@@ -5,10 +5,14 @@
 // temporary folders. Exits non-zero when a check fails.
 //   npm run electron:pack && node scripts/release-smoke.mjs [--shot <file.png>]
 import { _electron as electron } from 'playwright-core';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { APP_DIR, manifest } from './release-check.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 let failed = 0;
 const check = (name, actual, expected) => {
@@ -33,6 +37,9 @@ try {
 
   await page.waitForSelector('.start-screen:not([hidden]) .recent-row', { timeout: 60000 });
   check('first start copies exactly the shipped maps', readdirSync(maps).sort(), shippedMaps);
+  // Recent shows file times: each example keeps the time of its last commit, not the build's or this start's.
+  const committedAt = (name) => Number(execFileSync('git', ['log', '-1', '--format=%ct', '--', `maps/${name}`], { cwd: root, encoding: 'utf8' }).trim()) * 1000;
+  check('the copies keep their commit times', shippedMaps.filter((n) => Math.abs(statSync(join(maps, n)).mtimeMs - committedAt(n)) > 2000), []);
   check('start screen examples', await page.$$eval('.start-example b', (els) => els.map((e) => e.textContent)), ['Sofia', 'Garden District']);
   // Recent also lists the game's mapsrc/; from the editor's own maps folder only the examples.
   const recent = (await api('/api/recent')).body.recent.filter((m) => m.id.startsWith('repo:')).map((m) => m.name).sort();
