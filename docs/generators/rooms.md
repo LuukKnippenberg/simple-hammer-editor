@@ -2,7 +2,7 @@
 
 A building you walk into, made of rooms with a purpose: draw the rooms on a floor plan, give each a type, and the
 generator builds the shell and furnishes every room for its type. Code: `src/gen/rooms/`; the shell shares
-`src/gen/hall.ts` with the Civil Protection station. Design notes: [plans/interior-buildings.md](../plans/interior-buildings.md).
+`src/gen/hall.ts` with the Civil Protection station.
 
 Open the **room designer** with **Custom interior building** in the Generate menu (key 4), with *Design interior
 building…* when a block brush is selected, or with *Interior building…* in the Selection panel of an existing one.

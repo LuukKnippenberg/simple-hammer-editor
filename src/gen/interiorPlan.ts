@@ -2,7 +2,7 @@ import { Box2, Vector2 } from 'three';
 import { Rng } from './rng.ts';
 
 /**
- * Floor plans for open-top interior houses (docs/interior-buildings-plan.md): rooms on the 64 grid, walls
+ * Floor plans for open-top interior houses (docs/generators/interior-buildings.md): rooms on the 64 grid, walls
  * with door and window openings, entrances, stairs and an upper floor. Pure data; `interiorShell.ts` turns
  * it into brushes. Heights are measured from the house's ground level z0.
  */

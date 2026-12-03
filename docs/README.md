@@ -33,13 +33,3 @@ Start with the [project README](../README.md) for setup, the main workflow and t
   district, and the test maps.
 - [development.md](development.md): tests, dev-server port, source layout, scripted runs and screenshots,
   generated source files.
-
-## Design notes
-
-Plans written before the features were built. They record the reasoning and are not kept up to date.
-
-- [generators-roadmap.md](generators-roadmap.md): order of the interior and POI work.
-- [interior-buildings-plan.md](interior-buildings-plan.md): open-top interior houses.
-- [poi-generator-plan.md](poi-generator-plan.md): the point-of-interest generator.
-- [plans/interior-buildings.md](plans/interior-buildings.md): interior buildings made of rooms.
-- [plans/map-polish.md](plans/map-polish.md): surroundings, blending, street materials and free shapes.
