@@ -30,13 +30,3 @@ export async function fetchGameText(path: string): Promise<string | null> {
   const buf = await fetchGameFile(path);
   return buf ? new TextDecoder('latin1').decode(buf) : null;
 }
-
-/** Tracks arbitrary async work (e.g. texture decoding) in the same busy counter. */
-export async function track<T>(p: Promise<T>): Promise<T> {
-  pending++;
-  try {
-    return await p;
-  } finally {
-    pending--;
-  }
-}

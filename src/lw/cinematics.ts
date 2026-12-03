@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { MapEntity, VmfDocument } from '../vmf/map.ts';
-import { getConnections, setConnections, type Connection } from '../vmf/io.ts';
+import type { Connection } from '../vmf/io.ts';
 
 /**
  * Cinematic pieces built from stock entities, as the shipped Lambda Wars missions do them:
@@ -152,11 +152,6 @@ export function shotEntities(s: ShotSpec): EntitySpec[] {
 
 export const anglesStr = (a: Vector3) => `${a.x} ${a.y} ${a.z}`;
 
-/** All entities of a cinematic piece. */
-export function pieceEntities(doc: VmfDocument, name: string): MapEntity[] {
-  return doc.entities.filter((e) => e.get(CINE_KEY) === name);
-}
-
 /**
  * Simulates the point_viewcontrol's motion (CTriggerCamera::Move, server/triggers.cpp) at 60 Hz: the speed
  * approaches the target speed with `acceleration`, the velocity follows it with a 2·dt low-pass filter,
@@ -231,11 +226,6 @@ export function sendAlongConnections(unit: string, nodes: string[], opts: { immo
   out.push(c('CancelAllOrders'));
   nodes.forEach((n, i) => out.push(c(i === 0 ? 'Order' : 'QueueOrder', n, 0.1)));
   return out;
-}
-
-/** Replaces a relay's outputs to `unit` with new ones, keeping its other outputs. */
-export function setRelayOrders(relay: MapEntity, unit: string, list: Connection[]): void {
-  setConnections(relay, [...getConnections(relay).filter((c) => c.target.toLowerCase() !== unit.toLowerCase()), ...list]);
 }
 
 /** Scripted aircraft for flybys: the model a `func_tracktrain` carries along a path (no AI, can't be hurt). */

@@ -87,11 +87,6 @@ export function mountAssetDrop(ed: Editor): void {
   editor = ed;
 }
 
-/** True while an asset is being dragged (past the click threshold). */
-export function assetDragging(): boolean {
-  return !!drag?.started;
-}
-
 /**
  * Starts dragging an asset from a dock tile; call it from the tile's left-button `pointerdown`. Nothing happens
  * until the pointer moves 5 px, so a plain click still reaches the tile's own click handler; the click that ends a

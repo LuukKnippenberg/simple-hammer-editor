@@ -64,6 +64,3 @@ export function resolveExtras(o: ExtrasOptions): Extras {
     keep: (c) => flags[c],
   };
 }
-
-/** The extras options' keys, for the panels. */
-export const EXTRAS_KEYS = ['extras', 'trees', 'lamps', 'lampSpacing', 'cables', 'clutter', 'awnings', 'yardProps'] as const satisfies readonly (keyof ExtrasOptions)[];

@@ -12,7 +12,6 @@ import { normAngle, rectCentre, swapsSides } from '../turn.ts';
  * drag ends.
  */
 export const HANDLE_CLASS = POI_HANDLE.classname;
-export const HANDLE_MATERIAL = POI_HANDLE.material;
 export { HANDLE_HEIGHT, stripHandles } from '../handle.ts';
 
 export const isHandle = (e: MapEntity | null | undefined): boolean => e?.classname === HANDLE_CLASS;
