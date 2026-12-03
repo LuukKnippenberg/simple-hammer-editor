@@ -31,7 +31,7 @@ Start with the [project README](../README.md) for setup, the main workflow and t
 
 - [example-maps.md](example-maps.md): the Sofia, Civil Protection and Garden District missions, the City 17
   district, and the test maps.
-- [development.md](development.md): tests, worktree ports, source layout, scripted runs and screenshots,
+- [development.md](development.md): tests, dev-server port, source layout, scripted runs and screenshots,
   generated source files.
 
 ## Design notes
