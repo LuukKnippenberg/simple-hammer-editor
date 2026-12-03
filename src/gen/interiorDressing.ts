@@ -4,7 +4,7 @@ import { FLOOR_TOP, STOREY, wallBox, type InteriorPlan, type RoomType } from './
 import type { FeatureEntity } from './facadeFeatures.ts';
 
 /**
- * Furniture, lamps and grime for an interior house (docs/interior-buildings-plan.md, phase 3). Props stand
+ * Furniture, lamps and grime for an interior house (docs/generators/interior-buildings.md). Props stand
  * against the walls facing into the room and keep the plan's lanes, door zones and stairs clear, because
  * the navmesh treats static props as obstacles.
  */
