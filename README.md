@@ -179,7 +179,8 @@ Reference for every part of the editor is in [docs/](docs/README.md):
   [roads and powerlines](docs/generators/roads-powerlines.md), [fences](docs/generators/fences.md),
   [points of interest](docs/generators/points-of-interest.md)
 - [Example maps](docs/example-maps.md): the Sofia, Civil Protection and Garden District missions
-- [Development](docs/development.md): tests, scripts, worktree ports, source layout
+- [Development](docs/development.md): tests, scripts, dev-server port, source layout
+- [Contributing](CONTRIBUTING.md): branches, and how to get a change in
 
 ```bash
 npm test             # unit tests

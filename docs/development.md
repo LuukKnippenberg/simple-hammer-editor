@@ -12,17 +12,19 @@ npm run dev          # dev server on http://localhost:5190
 The tests run without the game install: the dev-server tests (`tests/server.test.ts`) use a temporary root, and the
 round-trip tests read the VMFs in `maps/` and, when the install is found, the game's `mapsrc/`.
 
-## Running several checkouts
+## Running a second dev server
 
-Git worktrees (under `.claude/worktrees/`) can each run their own dev server: `SHE_PORT` picks the port (the
-default 5190 is strict, so a second server on it fails instead of moving):
+`SHE_PORT` picks the dev server's port (the default 5190 is strict, so a second server on it fails instead of
+moving), for example to run a second copy of the repo next to your own:
 
 ```bash
 SHE_PORT=5203 npm run dev
 ```
 
 Scripts that drive the browser read `EDITOR_URL` (default `http://localhost:5190/`), so point them at the matching
-port. Copy `editor.config.json` into the worktree if the main checkout has one; it is not tracked.
+port. `editor.config.json` is not tracked; copy it into the other copy if yours has one.
+
+Branches and how to get a change in are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Source layout
 
