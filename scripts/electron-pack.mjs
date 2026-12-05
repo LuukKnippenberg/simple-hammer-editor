@@ -1,6 +1,6 @@
 // Packages the editor as a folder app (out/Lambda Wars Level Editor/) that runs without Vite.
 // 1. vite build -> dist/ (the page). 2. the standalone server bundled into one ESM file (no node_modules needed).
-// 3. stage main.mjs + server + dist, 4. @electron/packager with the files release/manifest.json lists as
+// 3. stage main.mjs, preload.cjs + server + dist, 4. @electron/packager with the files release/manifest.json lists as
 // resources/project (example maps, bundled blends) and resources/licenses. 5. release-check.mjs checks the result.
 // resources/project is read only: the app writes to %APPDATA% and Documents (see electron/main.mjs).
 // RELEASE=1 refuses listed files that differ from the commit (for builds that get uploaded).
@@ -32,6 +32,7 @@ await build({
     rollupOptions: { output: { format: 'es', entryFileNames: 'standalone.mjs' } } },
 });
 cpSync(join(root, 'electron', 'main.mjs'), join(stage, 'main.mjs'));
+cpSync(join(root, 'electron', 'preload.cjs'), join(stage, 'preload.cjs'));
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 writeFileSync(join(stage, 'package.json'), JSON.stringify({ name: 'simple-hammer-editor', version, type: 'module', main: 'main.mjs' }));
 

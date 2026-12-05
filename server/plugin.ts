@@ -2,7 +2,7 @@ import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { editorDirs, loadConfig, saveInstall, saveSdkBinDir, seedMaps, type EditorConfig, type EditorDirs } from './config.ts';
+import { editorDirs, loadConfig, openDir, saveInstall, saveSdkBinDir, seedMaps, type EditorConfig, type EditorDirs } from './config.ts';
 import { diffSummary, diffVmf, heightThumb, mapMode, mtimeOf, newestFirst, recoverOffers, setupCheck, THUMB_H, THUMB_W, type MapFile } from './mapInfo.ts';
 import { AssetFS, contentDir, contentFile, insideGame } from './assets.ts';
 import { loadFgd, type FgdClass } from './fgd.ts';
@@ -210,6 +210,7 @@ export function editorApi(where: string | EditorDirs, extraRoutes: ExtraRoutes =
       send(res, 200, JSON.stringify({
         installs: cfg.installs, install: cfg.install,
         gameDirs: cfg.gameDirs, sdkBinDir: cfg.sdkBinDir, runGameDir: cfg.runGameDir, mod: cfg.mod,
+        openDir: openDir(cfg),
       })),
 
     // Switches the active install (assets, entity definitions, compile and launch) and remembers it.

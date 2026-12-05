@@ -9,8 +9,10 @@
 //                                           Chromium's own storage (settings, recent maps, thumbnail cache)
 //     Documents\Simple Hammer Editor\maps   saved maps; the example maps are copied here on first start
 //   SHE_USER_DIR and SHE_MAPS_DIR move them (tests use this to start from empty folders).
-import { app, BrowserWindow, shell } from 'electron';
-import { dirname, join } from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +57,23 @@ async function serve() {
   return server.resolvedUrls.local[0];
 }
 
+/**
+ * Open… in the desktop app: a native dialog that starts in the folder the page asks for (the game's mapsrc/ or the
+ * editor's maps folder, from /api/config); a folder that doesn't exist leaves the start to Windows. Returns the
+ * picked file's name and text, or null when cancelled. Only the editor's own window may ask.
+ */
+ipcMain.handle('she:open-vmf', async (e, defaultPath) => {
+  if (!win || e.sender !== win.webContents) return null;
+  const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+  const start = typeof defaultPath === 'string' && isDir(defaultPath) ? defaultPath : undefined;
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Open map', defaultPath: start, properties: ['openFile'],
+    filters: [{ name: 'Valve map (*.vmf)', extensions: ['vmf'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { name: basename(r.filePaths[0]), text: await readFile(r.filePaths[0], 'utf8') };
+});
+
 // One editor at a time: a second start (double-click on the exe, Steam's Play) brings the open window forward.
 // Two would also fight over the port and the autosaves.
 if (!app.requestSingleInstanceLock()) {
@@ -71,7 +90,7 @@ if (!app.requestSingleInstanceLock()) {
     const origin = new URL(url).origin;
     win = new BrowserWindow({
       width: 1600, height: 900, title: NAME, autoHideMenuBar: true,
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'preload.cjs') },
     });
     // The page stays on the editor's origin; links elsewhere open in the system browser.
     win.webContents.setWindowOpenHandler(({ url: to }) => {

@@ -3,6 +3,7 @@ import { VmfDocument } from '../vmf/map.ts';
 import { h, toast } from './dom.ts';
 import { mountNewMapDialog } from './newMapDialog.ts';
 import { mountChecklistChip } from './checklist.ts';
+import { pickVmf } from './openFile.ts';
 import type { MeshLambertMaterial } from 'three';
 
 export interface TopBar {
@@ -47,14 +48,18 @@ export function mountTopBar(editor: Editor, bar: HTMLElement, loading: HTMLEleme
     select.blur();
     void openMap(select.value);
   });
+  const loadText = (name: string, text: string) =>
+    busy(`Loading ${name}…`, async () => editor.loadDocument(VmfDocument.parse(text), name, text));
   fileInput.addEventListener('change', () => {
     const f = fileInput.files?.[0];
     if (!f) return;
-    busy(`Loading ${f.name}…`, async () => {
-      const text = await f.text();
-      editor.loadDocument(VmfDocument.parse(text), f.name, text);
-    });
+    fileInput.value = '';
+    void f.text().then((text) => loadText(f.name, text));
   });
+  // The desktop app's dialog starts in the maps folder; browsers remember the last folder (openFile.ts).
+  const openFile = () => void pickVmf(() => fileInput.click()).then((picked) => {
+    if (picked && picked !== 'fallback') void loadText(picked.name, picked.text);
+  }).catch((e: Error) => toast(editor.container, `Open failed: ${e.message}`));
 
   // New asks what kind of map to start from (newMapDialog.ts).
   const newMap = mountNewMapDialog(editor, () => (select.value = '')).open;
@@ -146,7 +151,7 @@ export function mountTopBar(editor: Editor, bar: HTMLElement, loading: HTMLEleme
     const wanted = params.get('map') ?? (params.get('start') === 'skip' ? maps.find((m) => m.id.startsWith('repo:'))?.id : undefined);
     if (wanted) void openMap(wanted);
   });
-  return { newMap, openFile: () => fileInput.click(), openMap, busy };
+  return { newMap, openFile, openMap, busy };
 }
 
 /** View: 3D · Top · Quad. T still switches between 3D and Top; Quad is remembered (prefs.ts). */

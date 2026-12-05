@@ -10,6 +10,7 @@
 - The packaged desktop app's folder is now called Lambda Wars Level Editor
 - The desktop app ships only the Sofia and Garden District examples, so your maps folder no longer fills with test maps on first start
 - The desktop app is about 110 MB smaller on disk
+- The desktop app's Open dialog now starts in the game's map sources, or in your own maps folder when the game has none; in the browser it starts in the folder you last opened a map from
 
 ### Fixed
 - Fixed the example maps in the desktop app showing the time of the build or first start instead of when they were last changed
