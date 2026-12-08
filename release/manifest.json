@@ -1,6 +1,7 @@
 {
   "app": [
     "main.mjs",
+    "preload.cjs",
     "package.json",
     "server/standalone.mjs",
     "dist/index.html",

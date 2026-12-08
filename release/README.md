@@ -10,7 +10,7 @@
 
 | Key | Goes to | Notes |
 |---|---|---|
-| `app` | `resources/app.asar` | The built page (`dist/`), the bundled server and `main.mjs`. Patterns, because Vite hashes the file names. |
+| `app` | `resources/app.asar` | The built page (`dist/`), the bundled server, `main.mjs` and `preload.cjs`. Patterns, because Vite hashes the file names. |
 | `project` | `resources/project` (read only) | Example maps and bundled blends. **Only files git tracks**, so local maps and `editor.config.json` can't slip in. On first start the app copies `maps/` to `Documents\Simple Hammer Editor\maps`. |
 | `licenses` | `resources/licenses/<name>` | License texts for the editor and the libraries bundled into `dist/`. |
 | `electronLocales` | `locales/` | Chromium UI languages kept; the other 54 (about 50 MB) are dropped. |

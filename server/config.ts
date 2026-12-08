@@ -185,6 +185,15 @@ export function loadConfig(where: string | EditorDirs): EditorConfig {
   };
 }
 
+/**
+ * The folder Open… starts in (the desktop app's file dialog): the active install's map sources
+ * (`lambdawars/mapsrc`, where the game keeps its .vmf files; `maps/` only holds compiled .bsp files), else the
+ * editor's own maps folder, else null (the dialog's own default).
+ */
+export function openDir(cfg: Pick<EditorConfig, 'install' | 'mod' | 'mapsDir'>): string | null {
+  return firstExisting([cfg.install && join(cfg.install, cfg.mod, 'mapsrc'), cfg.mapsDir].filter((d): d is string => !!d));
+}
+
 /** Stores the active install in editor.config.json, keeping the file's other settings. */
 export function saveInstall(userDir: string, dir: string): void {
   const user = readUserConfig(userDir);

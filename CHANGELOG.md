@@ -21,6 +21,7 @@
 - The game install is now picked in File › Game, the Settings panel or the compile dialog
 - The desktop app opens maximized the first time, then remembers its size and place
 - In smaller windows the status bar, side panel and frame stats take less room
+- The desktop app's Open dialog now starts in the game's map sources, or in your own maps folder when the game has none; in the browser it starts in the folder you last opened a map from
 
 ### Fixed
 - Fixed top bar buttons being cut off, and out of reach, when the window was smaller than about 2500 px

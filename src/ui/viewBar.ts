@@ -6,6 +6,7 @@ import { mountChecklistChip } from './checklist.ts';
 import { dropdown, type MenuEntry, type MenuItem } from './menu.ts';
 import { fetchInstalls, switchInstall } from './installPicker.ts';
 import { audio } from '../audio/engine.ts';
+import { pickVmf } from './openFile.ts';
 import type { MeshLambertMaterial } from 'three';
 
 export interface TopBar {
@@ -75,15 +76,18 @@ export function mountTopBar(editor: Editor, bar: HTMLElement, loading: HTMLEleme
     history.replaceState(null, '', url);
     return busy(`Loading ${id.split(':')[1]}…`, () => editor.loadMapById(id));
   };
+  const loadText = (name: string, text: string) =>
+    busy(`Loading ${name}…`, async () => editor.loadDocument(VmfDocument.parse(text), name, text));
   fileInput.addEventListener('change', () => {
     const f = fileInput.files?.[0];
     if (!f) return;
-    busy(`Loading ${f.name}…`, async () => {
-      const text = await f.text();
-      editor.loadDocument(VmfDocument.parse(text), f.name, text);
-    });
+    fileInput.value = '';
+    void f.text().then((text) => loadText(f.name, text));
   });
-  const openFile = () => fileInput.click();
+  // The desktop app's dialog starts in the maps folder; browsers remember the last folder (openFile.ts).
+  const openFile = () => void pickVmf(() => fileInput.click()).then((picked) => {
+    if (picked && picked !== 'fallback') void loadText(picked.name, picked.text);
+  }).catch((e: Error) => toast(editor.container, `Open failed: ${e.message}`));
 
   // New asks what kind of map to start from (newMapDialog.ts).
   const newMap = mountNewMapDialog(editor, () => {}).open;
