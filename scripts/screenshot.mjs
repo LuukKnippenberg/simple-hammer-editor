@@ -5,17 +5,19 @@
 // shots.json: [{ "name": "phase0-overview", "map": "repo:hlw_City16.vmf",
 //               "view": { "pos": [x,y,z], "target": [x,y,z] }, "eval": "optional JS run before capture",
 //               "after": "optional JS run after capture",
-//               "width": 1600, "height": 900 }]
+//               "width": 1600, "height": 900, "quad": false }]
+// Pages open in the 3D view ("view" positions its camera); "quad": true keeps the editor's default Quad view.
 // The dev server must be running (npm run dev).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { baseUrl, launch, shotsDir } from './browser.mjs';
+import { baseUrl, launch, shotsDir, start3d } from './browser.mjs';
 
 const shots = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const browser = await launch();
 
 for (const shot of shots) {
   const page = await browser.newPage({ viewport: { width: shot.width ?? 1600, height: shot.height ?? 900 } });
+  if (!shot.quad) await start3d(page);
   page.on('console', (m) => { if (m.type() === 'error') console.log(`  [console] ${m.text()}`); });
   const url = new URL(baseUrl);
   if (shot.map) url.searchParams.set('map', shot.map);

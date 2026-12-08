@@ -134,7 +134,8 @@ export class Editor {
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
-    if (getPref('quad')?.on) this.setLayout('quad');
+    // Quad until a view is picked: no stored choice (first run, cleared or blocked storage) opens in Quad.
+    if (getPref('quad')?.on ?? true) this.setLayout('quad');
     this.renderer.setAnimationLoop(this.tick);
   }
 

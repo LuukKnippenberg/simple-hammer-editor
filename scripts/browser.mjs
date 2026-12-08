@@ -24,14 +24,32 @@ export async function launch() {
 }
 
 /**
+ * Makes the page's editor open in the 3D view, as if the user had picked it: the editor opens in Quad when no view
+ * is stored, but `d.view`, `d.project` and clicks at world points work on the whole canvas. Stores the choice once,
+ * on the first editor load of the page, so a script can still clear it and reload to see the real default.
+ */
+export async function start3d(page) {
+  await page.addInitScript(() => {
+    try {
+      if (sessionStorage.getItem('she.test.start3d')) return;
+      sessionStorage.setItem('she.test.start3d', '1');
+      if (localStorage.getItem('she.pref.quad') === null) localStorage.setItem('she.pref.quad', JSON.stringify({ on: false }));
+    } catch {
+      // about:blank and other pages without storage
+    }
+  });
+}
+
+/**
  * Runs `fn(d, page)` on a new 1600×900 editor page, then closes the browser (also when `fn` throws).
  * Page errors are logged and dialogs accepted. `fn` opens the map itself (`await d.open('repo:x.vmf')`), so it can
- * add page listeners or a viewport size before the editor loads.
+ * add page listeners or a viewport size before the editor loads. The editor opens in 3D (see `start3d`).
  */
 export async function withEditor(fn) {
   const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+    await start3d(page);
     page.on('pageerror', (error) => console.log('  [pageerror]', error.message));
     page.on('dialog', (dialog) => dialog.accept());
     return await fn(driver(page), page);
