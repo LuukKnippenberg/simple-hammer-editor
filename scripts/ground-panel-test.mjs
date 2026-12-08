@@ -42,7 +42,8 @@ await withEditor(async (d, page) => {
   };
 
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.settle();
   await d.eval(async () => (await import('/src/ui/toolbar.ts')).setToolButtons(window.__editor.editor, 'ground'));

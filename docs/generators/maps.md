@@ -1,7 +1,7 @@
 # Generating whole maps
 
-Two ways to make a complete, compilable map in the top bar: **✎ Sketch** draws the map from above in layers and
-can be redrawn and regenerated, **⚙ Generate map** paints or rolls a coarse layout. Both add the terrain,
+Two ways to make a complete, compilable map, both in the top bar's **File** menu: **Sketch…** draws the map from above in layers and
+can be redrawn and regenerated, **Generate map…** paints or rolls a coarse layout. Both add the terrain,
 buildings, roads, props, markers, lighting, sky shell and map boundary, so the result passes every compile check
 without fixes. Code: `src/gen/sketch.ts`, `src/gen/layout.ts`, `src/ui/sketchDialog.ts`, `src/ui/generatorDialog.ts`.
 

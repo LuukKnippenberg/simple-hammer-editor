@@ -6,7 +6,7 @@ How the editor reads and writes maps, and what each tool and panel does. Keyboar
 ## Start screen
 
 The editor opens on the start screen unless the address names a map (`?map=repo:x.vmf`, which reopens the map
-straight away). **Open…** in the top bar brings it back; its **Back to** button (or Esc) returns to the open map.
+straight away). **File › Start screen** brings it back; its **Back to** button (or Esc) returns to the open map.
 
 - **+ New map** opens the New map dialog; **Open…** reads a `.vmf` from disk.
 - **Examples** (Sofia, Garden District) open as a copy named `<map>_copy.vmf`: saving writes the copy to `maps/`,
@@ -16,7 +16,7 @@ straight away). **Open…** in the top bar brings it back; its **Back to** butto
 - **Setup** checks the game install, the map compiler (vbsp, vvis and vrad in `sdkBinDir`) and the navmesh builder
   (`srcds.exe` in the install) each time the screen opens. A missing piece shows what it is for and where to get it;
   **Locate folder…** stores the compiler's folder as `sdkBinDir` in `editor.config.json`, and **Change game…**
-  switches installs like the Game picker. Without a compiler maps can still be made, edited and saved; only
+  switches installs like **File › Game**. Without a compiler maps can still be made, edited and saved; only
   Compile & test stops, with the same message.
 - To see the missing-compiler card without touching the SDK, point `sdkBinDir` in `editor.config.json` at a folder
   without the tools and press **Check again**.
@@ -42,9 +42,11 @@ Nothing here writes to the game's `mapsrc/`. Turned-down offers are kept in this
   checks the sample maps and every VMF in the game's `mapsrc/`), and anything the editor does not understand
   (visgroups, editor colours, cameras, connections) is kept. **Verify round-trip** in the Map panel checks the
   open map.
-- **Save** (Ctrl+S) and **Save as** write to this repo's `maps/` folder and bump `mapversion` as Hammer does. The
-  game's own `mapsrc/` is never overwritten. **Download** saves the `.vmf` through the browser.
-- The map picker lists `maps/` (*Editor maps*), the game's `mapsrc/` and *Autosaves*. Unsaved work is autosaved
+- **File › Save** (Ctrl+S) and **Save as…** (Ctrl+Shift+S) write to this repo's `maps/` folder and bump `mapversion`
+  as Hammer does. The game's own `mapsrc/` is never overwritten. **Download .vmf** saves the file through the browser.
+  **New map…** is Ctrl+N (in the desktop app; a browser keeps Ctrl+N for a new window) and **Open…** is Ctrl+O.
+- The map's name in the top bar (with an amber dot while it has unsaved changes) opens a menu of recent maps and of
+  `maps/` (*Editor maps*), the game's `mapsrc/` and *Autosaves*. Unsaved work is autosaved
   every minute to `.autosave/`.
 - **New** opens the New map wizard: four numbered steps on the left, a preview from above and the list of what gets
   placed on the right.
@@ -89,8 +91,9 @@ Nothing here writes to the game's `mapsrc/`. Turned-down offers are kept in this
 - **3D view** and **top view** (T, orthographic, north up). Every tool works in both.
 - The object under the cursor gets an outline and the status bar names it (class, targetname, material, owning
   brush entity).
-- The view bar toggles tool brushes, generator handles, sky brushes, props, entity markers, decals, wireframe and
-  the ground grid. **H** hides the selection and **U** unhides everything; hidden objects are still saved and
+- **Show** in the top bar turns props, entity markers, decals, generator handles, tool brushes, sky brushes and the
+  ground grid on and off, and switches to wireframe. A dot on the button means something differs from the start;
+  **Back to the defaults** resets it. **H** hides the selection and **U** unhides everything; hidden objects are still saved and
   compiled.
 - **Lighting** (L) approximates the compiled result: the sun from `light_environment` with real-time shadows, its
   ambient as sky fill, `light`, `light_spot` and `light_deferred` entities as point and spot lights (a fixed pool is
@@ -241,7 +244,7 @@ angle), steps or a ramp, step count, rise and tread, width, structure (solid, sl
 posts), side beams, rails and materials. Rises stay at most 16 units (units climb 18) and a `TOOLS/TOOLSNPCCLIP`
 ramp lies on the step nosings so the navmesh sees one slope. Large units need flights at least 192 wide.
 
-Whole maps are generated with **Sketch** and **Generate map** in the top bar: see
+Whole maps are generated with **File › Sketch…** and **File › Generate map…**: see
 [generators/maps.md](generators/maps.md).
 
 ### Handles
@@ -250,8 +253,8 @@ Points of interest, blocks of buildings, stairs and interior buildings get an ed
 over what they made. A click on the handle, or on anything the generator made, selects the whole thing, and the
 Selection panel shows its settings with **Regenerate**, **Re-roll** (new seed) and **Delete**. Moving (W) or
 resizing (R) the handle rebuilds it to fit when the drag ends, in the same undo step. Comma and period turn a POI or
-block a quarter turn, Ctrl+D copies a POI, block or stairs, and Delete removes any of them with everything it made. Hide the handles (**Handles**
-in the view bar) to pick single props and brushes inside.
+block a quarter turn, Ctrl+D copies a POI, block or stairs, and Delete removes any of them with everything it made. Hide the handles (**Show ›
+Handles** in the top bar) to pick single props and brushes inside.
 
 ## Editor data in the VMF
 

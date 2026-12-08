@@ -27,7 +27,8 @@ await withEditor(async (d, page) => {
     console.log(`  shot ${name}.png`);
   };
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.settle();
   // Market street along x through the origin, placed earlier.
@@ -89,7 +90,11 @@ await withEditor(async (d, page) => {
     if (mod) await page.keyboard.up(mod);
     await d.settle(150);
   };
-  const toggleHandles = () => d.eval(() => [...document.querySelectorAll('#topbar button')].find((b) => b.textContent === 'Handles').click());
+  const toggleHandles = async () => {
+    await page.click('#topbar button:has-text("Show")');
+    await page.click('.dd-item:has-text("Handles")');
+    await page.click('#topbar button:has-text("Show")');
+  };
   /** Market's kerb on the north side, over the spot a road comes in: open (surface) or not. */
   const kindAt = (x, y) => d.eval(async ([x, y]) => {
     const { roadEntities } = await import('/src/gen/roadAction.ts');

@@ -26,7 +26,8 @@ await withEditor(async (d, page) => {
     console.log(`  shot ${name}.png`);
   };
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.settle();
   // A street along y = 1536 (its south pavement's pole line runs at y = 1376), and the Top view over both.
@@ -87,7 +88,11 @@ await withEditor(async (d, page) => {
     await d.settle(200);
   };
   const withKey = async (key, fn) => { await page.keyboard.down(key); await fn(); await page.keyboard.up(key); await d.settle(150); };
-  const toggleHandles = () => d.eval(() => [...document.querySelectorAll('#topbar button')].find((b) => b.textContent === 'Handles').click());
+  const toggleHandles = async () => {
+    await page.click('#topbar button:has-text("Show")');
+    await page.click('.dd-item:has-text("Handles")');
+    await page.click('#topbar button:has-text("Show")');
+  };
 
   // --- Placing ---------------------------------------------------------------------------------------------
   await d.eval(() => window.__editor.editor.tools.tools.generate.pick('powerline'));

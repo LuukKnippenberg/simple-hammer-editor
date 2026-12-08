@@ -53,7 +53,13 @@ viewport.append(loading);
 
 const editor = new Editor(viewport);
 // Without a map in the address the editor opens on the start screen (startScreen.ts).
-const topBar = mountTopBar(editor, document.getElementById('topbar')!, loading, () => startScreen.show());
+// The dialogs the bar opens are mounted below; the hooks only run on a click.
+const topBar = mountTopBar(editor, document.getElementById('topbar')!, loading, {
+  showStart: () => startScreen.show(),
+  sketch: () => sketchDialog.open(),
+  generateMap: () => generatorDialog.open(),
+  compile: () => compileDialog.open(),
+});
 const recover = mountRecover(editor, topBar);
 const startScreen = mountStartScreen(editor, topBar, recover);
 if (!skipsStartScreen(new URL(location.href))) startScreen.show();
@@ -67,21 +73,12 @@ mountGeneratePanel(editor, viewport);
 const compileDialog = mountCompileDialog(editor);
 const generatorDialog = mountGeneratorDialog(editor);
 const sketchDialog = mountSketchDialog(editor);
-document.getElementById('topbar')!.querySelector('.spacer')!.before(
-  h('button', { onclick: () => sketchDialog.open(), title: 'Draw the map in 2D with height levels, then generate it' }, '✎ Sketch'),
-  h('button', { onclick: () => generatorDialog.open(), title: 'Generate a complete map from a painted layout' }, '⚙ Generate map'),
-  h('button.primary', { onclick: () => compileDialog.open(), title: 'Compile the map and run it in Lambda Wars' }, '▶ Compile & test'),
-  mountInstallPicker(editor),
-);
-// Audio preview: soundscapes (and local sounds) where the camera looks.
-const audioBtn = h('button', { title: 'Hear the map: soundscapes where the camera looks, and local sounds' }, '🔇 Audio');
-const syncAudio = () => {
-  audioBtn.classList.toggle('active', audio.enabled);
-  audioBtn.textContent = audio.enabled ? '🔊 Audio' : '🔇 Audio';
-};
-audioBtn.addEventListener('click', async () => { await audio.setEnabled(!audio.enabled); syncAudio(); });
-document.addEventListener('she-audio', syncAudio);
-document.getElementById('topbar')!.querySelector('.spacer')!.after(audioBtn);
+// F9 compiles and tests, as Run Map in Hammer.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'F9' || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  compileDialog.open();
+});
 const tabs = mountSidebar(document.getElementById('sidebar')!);
 tabs.add('Selection', mountInspector(editor));
 // Materials and decals are browsed in the asset finder (below the view); the rail's Material item opens it.
@@ -118,7 +115,12 @@ window.addEventListener('keydown', (e) => {
   editor.emit('lighting');
 });
 tabs.add('Map', mapPanel);
-tabs.add('Settings', mountMapSettingsPanel(editor, lighting));
+// Settings: the game install first (also File › Game), then the map's own settings.
+tabs.add('Settings', h('div', {},
+  h('div.section', {}, h('h3', {}, 'Game install'),
+    h('div.row', {}, mountInstallPicker(editor)),
+    h('p.hint', {}, 'Where textures, models and entity definitions come from, and the game maps are compiled against and started in. Switching reloads the page; unsaved work is kept in an autosave.')),
+  mountMapSettingsPanel(editor, lighting)));
 const logic = mountLogicPanel(editor);
 tabs.add('Logic', logic.panel);
 new IoLines(editor);

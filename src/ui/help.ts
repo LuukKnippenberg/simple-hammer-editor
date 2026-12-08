@@ -4,6 +4,8 @@ const SHORTCUTS: [string, string][] = [
   ['Right drag (+ WASD · E/Q)', 'Look; hold the right button to fly with WASD, E up, Q down (arrows fly any time)'],
   ['Middle drag · Alt+left drag', 'Pan · orbit'],
   ['T', 'Toggle the top view (right drag pans, wheel zooms); View › Quad shows Camera, Top, Front and Side at once'],
+  ['F9', 'Compile & test'],
+  ['F4', 'Map checklist: what the game mode still needs'],
   ['Q', 'Select tool'],
   ['1 – 6', 'Select · Block · Paint · Entity · Lambda Wars kit · Decal tool'],
   ['8 · 0 · C', 'Ground · Sound · Cinema tool'],
@@ -32,7 +34,9 @@ const SHORTCUTS: [string, string][] = [
   ['W · E · R · hold V in 2D', 'Quad 2D panes: arrows and centre square move (Shift: free) · ring turns about the axis you look along · handles resize (Alt: from the centre) · snap move keeps the hidden axis'],
   ['B · /', 'Show or hide the asset finder under the view · search it'],
   ['← → ↑ ↓ · Enter · F', 'In the asset finder grid: browse · use the asset · favourite it (right-click for more)'],
-  ['Ctrl+S', 'Save'],
+  ['Ctrl+S · Ctrl+Shift+S', 'Save · save as'],
+  ['Ctrl+N · Ctrl+O', 'New map · open a .vmf (in a browser tab Ctrl+N opens a new window: use File › New map)'],
+  ['Alt+1 – 9', 'Open a panel on the right (the open panel’s key, or a click on its rail item, closes the panel column)'],
   ['?', 'This overlay'],
 ];
 

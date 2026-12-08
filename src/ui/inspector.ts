@@ -63,7 +63,7 @@ export function mountInspector(editor: Editor): HTMLElement {
     if (selection.mode !== 'object') return void panel.append(partInspector(editor));
     if (selection.isEmpty) {
       panel.append(
-        h('div.section', {}, h('h3', {}, 'Selection'),
+        h('div.section', {}, h('h3', {}, 'Nothing selected'),
           h('p.hint', {}, 'Click a brush or entity to select it. Shift-click adds to the selection.'),
           h('p.hint', {}, 'Tools: 1 select · 2 block · 3 paint · 4 entity. Q select · W move · E rotate · R resize · F focus · Ctrl+D duplicate · Del delete · [ ] grid.')),
         h('div.section', {}, h('h3', {}, 'Generate'),
@@ -79,7 +79,7 @@ export function mountInspector(editor: Editor): HTMLElement {
     if (pois.length) {
       panel.append(h('div.section', {}, h('h3', {}, 'Selection'),
         h('div', {}, pois.length > 1 ? `${pois.length} points of interest` : 'Point of interest'),
-        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
+        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'),
         pois.length === 1 ? h('div.row', {}, h('button', { onclick: () => duplicatePoi(editor, pois[0]) }, 'Duplicate')) : null));
       if (pois.length === 1) { const poiSheet = poiEditor(editor, pois[0]); if (poiSheet) panel.append(poiSheet); }
       return;
@@ -89,7 +89,7 @@ export function mountInspector(editor: Editor): HTMLElement {
     if (blocks.length) {
       panel.append(h('div.section', {}, h('h3', {}, 'Selection'),
         h('div', {}, blocks.length > 1 ? `${blocks.length} blocks of buildings` : LAYOUT_LABEL[blockOf(blocks[0])?.options.layout ?? 'block']),
-        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it; it is rebuilt to fit, with the street dressing of the blocks generated with it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'),
+        h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it; it is rebuilt to fit, with the street dressing of the blocks generated with it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'),
         blocks.length === 1 ? h('div.row', {}, h('button', { onclick: () => duplicateBlock(editor, blocks[0]) }, 'Duplicate')) : null));
       const blockSheet = blocks.length === 1 && blockPanel(editor, blocks[0]);
       if (blockSheet) panel.append(blockSheet);
@@ -324,7 +324,7 @@ function roomsPanel(editor: Editor, details: MapEntity[]): HTMLElement {
   const spec = one ? roomsOf(one) : null;
   const out = h('div.section', {}, h('h3', {}, 'Selection'),
     h('div', {}, details.length > 1 ? `${details.length} interior buildings` : '🏛 Interior building'),
-    h('p.hint', {}, 'Drag the gizmo to move it (W); it is rebuilt where it lands. Delete removes it. Hide the handles (Handles in the view bar) to pick single props and brushes.'));
+    h('p.hint', {}, 'Drag the gizmo to move it (W); it is rebuilt where it lands. Delete removes it. Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'));
   if (!one || !spec) return out;
   const issues = roomLayout(spec).issues;
   out.append(
@@ -348,7 +348,7 @@ function stairsPanel(editor: Editor, details: MapEntity[]): HTMLElement[] {
   const spec = one ? stairsOf(one) : null;
   const head = h('div.section', {}, h('h3', {}, 'Selection'),
     h('div', {}, details.length > 1 ? `${details.length} stairs` : '🪜 Stairs'),
-    h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. The gizmo moves the whole stairs (W). Ctrl+D duplicates, Delete removes them (or the picked point). Hide the handles (Handles in the view bar) to pick single brushes.'));
+    h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. The gizmo moves the whole stairs (W). Ctrl+D duplicates, Delete removes them (or the picked point). Hide the handles (Show › Handles in the top bar) to pick single brushes.'));
   if (!one || !spec) return [head];
   const result = buildStairs(VmfDocument.empty(), spec);
   const edit = (patch: Parameters<typeof regenerateStairs>[2]) => regenerateStairs(editor, one, patch);
@@ -382,7 +382,7 @@ function fencePanel(editor: Editor, details: MapEntity[]): HTMLElement[] {
   const spec = one ? fenceOf(one) : null;
   const head = h('div.section', {}, h('h3', {}, 'Selection'),
     h('div', {}, details.length > 1 ? `${details.length} fences` : '🚧 Fence'),
-    h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. Drag a doorway chip along the fence. The gizmo moves the whole fence (W). Ctrl+D duplicates, Delete removes it (or the picked point). Hide the handles (Handles in the view bar) to pick single props and brushes.'));
+    h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. Drag a doorway chip along the fence. The gizmo moves the whole fence (W). Ctrl+D duplicates, Delete removes it (or the picked point). Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'));
   if (!one || !spec) return [head];
   head.append(h('div.gen-summary', {}, fenceTuneSummary(one)),
     h('div.row', {},

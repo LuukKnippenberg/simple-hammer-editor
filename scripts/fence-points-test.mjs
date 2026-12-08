@@ -29,7 +29,8 @@ await withEditor(async (d, page) => {
     console.log(`  shot ${name}.png`);
   };
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.settle();
   const top = async (cx, cy, zoom) => {

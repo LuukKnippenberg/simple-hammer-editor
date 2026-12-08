@@ -8,7 +8,8 @@ const prefix = process.argv[2] ?? 'street';
 
 await withEditor(async (d, page) => {
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.eval(async () => {
     const { emptySketch, Surface, Feature } = await import('/src/gen/sketch.ts');
@@ -28,7 +29,8 @@ await withEditor(async (d, page) => {
     s.surroundings = { style: 'city' };
     window.__editor.editor.sketch = s;
   });
-  await page.click('#topbar button:has-text("Sketch")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("Sketch")');
   await page.waitForTimeout(800);
   // The sketch dialog's Map section with the street look.
   await page.evaluate(() => [...document.querySelectorAll('.sketch-side label')].find((l) => l.textContent === 'Street look')?.scrollIntoView());

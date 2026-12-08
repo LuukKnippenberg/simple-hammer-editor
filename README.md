@@ -18,8 +18,7 @@ navmesh builder, and launches the game on the result. Maps stay plain VMF, so Ha
   without it.
 - **[Node.js](https://nodejs.org/)** 20.19 or 22.12 and newer (24 LTS is what the editor is developed on). The
   command-line scripts under `scripts/` that import TypeScript need Node 22.7 or newer.
-- A desktop browser with WebGL 2: Chrome, Edge or Firefox, in a window at least about 1600 px wide (the top bar
-  doesn't wrap yet). The browser test scripts drive the installed Chrome or Edge.
+- A desktop browser with WebGL 2: Chrome, Edge or Firefox, in a window at least 1024 px wide. The browser test scripts drive the installed Chrome or Edge.
 
 ## Setup
 
@@ -46,7 +45,7 @@ optional, and the file is not tracked by git:
 | `sdkBinDir` | `Alien Swarm/bin` in any Steam library | the compile tools |
 | `mod`, `searchDirs` | `lambdawars`; `lambdawars`, `swarm`, `swarm_base`, `platform` | the mod folder and its search paths (`GameInfo.txt` order); only for another Alien Swarm mod |
 
-The **Game** picker in the top bar switches between installs (for example the Steam install and a dev clone). It
+**File › Game** (or the Game install row in the Settings panel) switches between installs (for example the Steam install and a dev clone). It
 saves the choice to `editor.config.json` and reloads, keeping unsaved work as an autosave.
 
 ### Where the editor writes
@@ -104,9 +103,10 @@ screenshots of the game and the editor in `docs/screenshots/`.
 
 ## The screen
 
-- **Top bar**: map picker, New, Open (the start screen), Save, Save as, Download, Sketch, Generate map, Compile & test, the Game
-  picker, the audio preview and view toggles (top view, lighting preview, tool brushes, handles, sky brushes, props,
-  entities, decals, wireframe, grid).
+- **Top bar**: the **File** menu (new, open, recent maps, start screen, save, save as, download, Sketch, Generate
+  map, the game install), the open map's name (a menu of recent and other maps), the map checklist chip, the View
+  switch (3D, Top, Quad), **Show** (props, entities, decals, handles, tool and sky brushes, grid, wireframe), the
+  lighting and audio previews and **Compile & test**. In narrower windows the labels shorten; every control stays.
 - **Tool rail** (left): the tools below, the Generate menu, gizmo modes, grid size, undo, redo and the shortcut list.
 - **Viewport**: the 3D or top view, with the tool's options in the top-left corner and frame stats in the top
   right. The status bar names what is under the cursor.
@@ -161,8 +161,11 @@ Press **?** in the editor for this list.
 | Shift + drag | placing a building, block or house: a square footprint |
 | L | lighting preview on or off |
 | M, PageUp, PageDown | mission objectives in the viewport, previous and next objective |
-| Alt+1 to 9, Alt+P | open a panel, pin the panel |
-| Ctrl+S | save |
+| Alt+1 to 9, Alt+P | open a panel (the open panel's key, or a click on its rail item, closes the panel column), pin the panel |
+| Ctrl+S, Ctrl+Shift+S | save, save as |
+| Ctrl+N, Ctrl+O | new map (desktop app), open a `.vmf` |
+| F4 | map checklist |
+| F9 | compile & test |
 | ? | shortcut list |
 
 ## Documentation
