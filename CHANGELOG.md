@@ -10,6 +10,7 @@
 - The packaged desktop app's folder is now called Lambda Wars Level Editor
 - The desktop app ships only the Sofia and Garden District examples, so your maps folder no longer fills with test maps on first start
 - The desktop app is about 110 MB smaller on disk
+- The editor now opens in Quad view until you pick another view
 
 ### Fixed
 - Fixed the example maps in the desktop app showing the time of the build or first start instead of when they were last changed
