@@ -42,19 +42,70 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 #viewport { flex: 1; position: relative; min-width: 0; min-height: 0; outline: none; }
 #viewport canvas { display: block; width: 100%; height: 100%; }
 
+/* Top bar (viewBar.ts): brand, File, map name, checklist chip | View, Show, Lighting, Audio, Compile & test.
+   Every control stays at every width; the labels shorten at 1600, 1440 and 1200 px (see the end of this block). */
 #topbar {
-  display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+  display: flex; align-items: center; gap: 8px; padding: 7px 12px; min-width: 0; overflow: hidden;
   background: var(--chrome); border-bottom: 1px solid var(--border);
 }
-#topbar .brand { display: flex; align-items: center; gap: 10px; margin-right: 8px; flex: none; }
+#topbar > * { flex: none; }
+#topbar .brand { display: flex; align-items: center; gap: 10px; margin-right: 4px; }
+#topbar .brand-mark { display: block; width: 123px; height: 22px; overflow: hidden; }
 #topbar .brand img { display: block; width: 123px; height: 22px; }
-#topbar .brand span {
+#topbar .brand-sub {
   font-family: var(--font-cond); font-weight: 600; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase;
   color: var(--faint); padding-left: 10px; border-left: 1px solid var(--line); line-height: 20px; white-space: nowrap;
 }
-#topbar .spacer { flex: 1; }
+#topbar .spacer { flex: 1 1 0; min-width: 0; }
 #topbar button { white-space: nowrap; letter-spacing: 0.06em; font-size: 13.5px; padding: 3px 8px; }
-#topbar select.install { max-width: 220px; }
+#topbar button.open { border-color: var(--line-hover); color: #fff; background: var(--field); }
+.tb-caret { color: var(--muted); margin-left: 5px; font-size: 11px; }
+#topbar .tb-map {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 90px; max-width: 280px;
+  font-family: var(--font); font-weight: 500; text-transform: none; letter-spacing: 0; background: var(--field);
+}
+.tb-map-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tb-map .tb-caret { margin-left: 0; }
+.tb-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.tb-dirty[hidden], .tb-dot[hidden] { display: none; }
+.tb-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); margin-left: 5px; vertical-align: 2px; }
+#topbar .tb-icon { display: inline-flex; align-items: center; gap: 6px; }
+.tb-icon svg { flex: none; }
+#topbar .tb-compile { margin-left: 4px; }
+@media (max-width: 1599px) {
+  .tb-icon .tb-label { display: none; }
+  #topbar .tb-icon { padding: 3px 6px; }
+}
+@media (max-width: 1439px) {
+  #topbar .brand-sub, .view-seg-label { display: none; }
+}
+@media (max-width: 1199px) {
+  #topbar .brand-mark { width: 24px; }
+  #topbar .cl-mode, #topbar .cl-sep { display: none; }
+  #topbar .tb-map { max-width: 200px; }
+}
+
+/* Dropdown menus (menu.ts): File, the map name, Show. */
+.dd-menu {
+  position: fixed; z-index: 30; min-width: 220px; max-width: 420px; max-height: calc(100vh - 60px); overflow-y: auto;
+  padding: 5px 0; background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6); font-size: 13px;
+}
+.dd-item {
+  display: flex; align-items: center; gap: 10px; padding: 5px 14px; color: var(--text-2); cursor: pointer; white-space: nowrap; outline: none;
+}
+.dd-item:hover, .dd-item:focus, .dd-item.hot { background: var(--accent-tint); color: #fff; }
+.dd-item[aria-disabled='true'] { color: var(--faint); cursor: default; background: none; }
+.dd-label { overflow: hidden; text-overflow: ellipsis; }
+.dd-check { width: 14px; flex: none; text-align: center; color: var(--accent-text); }
+.dd-note { margin-left: auto; color: var(--faint); overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.dd-key { margin-left: auto; font: 400 11.5px var(--font-mono); color: var(--faint); }
+.dd-note + .dd-key, .dd-note + .dd-sub, .dd-key + .dd-sub { margin-left: 0; }
+.dd-sub { margin-left: auto; color: var(--faint); }
+.dd-sep { height: 1px; background: var(--hairline); margin: 5px 0; }
+.dd-head {
+  padding: 6px 14px 3px; font: 600 11px var(--font-cond); letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint);
+}
 
 #toolbar {
   width: 44px; background: var(--chrome); border-right: 1px solid var(--border);
@@ -125,6 +176,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   .rail-item { min-height: 32px; }
   .rail-label { display: none; }
 }
+@media (max-width: 1199px) {
+  #sidebar { width: 320px; }
+}
+/* The open panel's rail item was clicked again: only the rail shows (sidebar.ts). */
+#sidebar.collapsed { width: auto; }
+#sidebar.collapsed .panel-col { display: none; }
 .hint { color: var(--muted); font-size: 12px; margin: 4px 0; line-height: 1.45; }
 .muted { color: var(--muted); }
 button:disabled { opacity: 0.35; cursor: default; }
@@ -184,6 +241,12 @@ input[type='number'] { width: 70px; font-family: var(--font-mono); font-size: 12
 .overlay.tl { top: 10px; left: 10px; }
 .marquee { position: absolute; border: 1px dashed var(--accent); background: rgba(233, 149, 42, 0.12); pointer-events: none; z-index: 4; }
 .tool-options { pointer-events: auto; min-width: 200px; max-width: 280px; }
+.to-head { display: flex; align-items: center; gap: 8px; }
+.to-head > b { flex: 1; }
+.to-fold { border: 0; padding: 0 4px; height: 18px; line-height: 1; color: var(--muted); background: transparent; }
+.to-fold:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.tool-options.folded { min-width: 0; }
+.tool-options.folded > :not(.to-head) { display: none; }
 .tool-options .hint { margin: 2px 0 6px; }
 .tool-options .row label { flex: 0 0 50px; }
 .current-mat.small img { width: 28px; height: 28px; }
@@ -220,6 +283,11 @@ input[type='number'] { width: 70px; font-family: var(--font-mono); font-size: 12
 .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.4); flex: none; }
 button.big { width: 100%; padding: 9px; margin-top: 10px; font-size: 14px; }
 .overlay.tr { top: 10px; right: 10px; }
+/* Smaller windows: the statistics shrink to their first line (FPS) and open on hover. */
+@media (max-width: 1279px) {
+  .overlay.stats { pointer-events: auto; max-height: calc(1.5em + 14px); overflow: hidden; }
+  .overlay.stats:hover { max-height: none; }
+}
 .overlay .k { color: var(--muted); display: inline-block; min-width: 76px; }
 
 .loading {
@@ -788,7 +856,16 @@ input.switch:checked::before { transform: translateX(14px); background: var(--ac
 .hist-time { flex: none; font: 11px var(--font-mono); color: var(--faint); }
 
 /* Save reminder pill (status bar) */
-.status-rest { display: contents; }
+/* The middle of the status bar gives way first, so the grid sizes and the asset finder button stay visible. */
+.status-rest { display: flex; gap: 16px; flex: 1 1 0; min-width: 0; overflow: hidden; }
+.status-rest .st-keys { margin-left: auto; }
+#statusbar > :not(.status-rest) { flex: none; }
+@media (max-width: 1439px) {
+  .status-rest .st-build, .status-rest .st-keys { display: none; }
+}
+@media (max-width: 1199px) {
+  .grid-pick .gs:not(.on), .grid-note { display: none; }
+}
 #statusbar .save-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 3px;
   background: rgba(233, 149, 42, 0.14); color: var(--accent-text); font-size: 12px; line-height: 18px;

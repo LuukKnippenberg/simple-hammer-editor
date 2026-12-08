@@ -10,7 +10,8 @@ page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('404'
 page.on('dialog', (dlg) => dlg.accept());
 const d = driver(page);
 await d.open('repo:phase3_arena.vmf');
-await page.click('#topbar button:has-text("New")');
+await page.click('#topbar button:has-text("File")');
+await page.click('.dd-item:has-text("New map")');
 await page.dblclick('.newmap [data-template="empty"]');
 
 // 1. The layout as a sketch: height levels, surfaces, features and markers.
@@ -18,7 +19,8 @@ await d.eval(async () => {
   const { buildSofiaSketch } = await import('/src/examples/sofia.ts');
   window.__editor.editor.sketch = buildSofiaSketch();
 });
-await page.click('#topbar button:has-text("Sketch")');
+await page.click('#topbar button:has-text("File")');
+await page.click('.dd-item:has-text("Sketch")');
 await page.waitForTimeout(600);
 await page.click('.sketch-side .seg button:text-is("Height")');
 await page.waitForTimeout(300);

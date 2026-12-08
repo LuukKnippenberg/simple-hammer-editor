@@ -1,12 +1,12 @@
 # Compiling and testing in game
 
-**▶ Compile & test** in the top bar compiles the open map against the active Lambda Wars install and launches the
+**▶ Compile & test** (F9), at the right end of the top bar, compiles the open map against the active Lambda Wars install and launches the
 game on it. The dev server does the work (`server/compile.ts`), so it needs the install and the Alien Swarm SDK
 tools (see [Setup in the README](../README.md#setup)).
 
 ## Map checklist and pre-flight checks
 
-The chip in the top bar tracks what the map's game mode needs. It reads "Annihilation · ready ✓" with a green border
+The chip in the top bar (F4 opens it) tracks what the map's game mode needs. It reads "Annihilation · ready ✓" with a green border
 when nothing is left to fix, otherwise "Annihilation · 2 to fix" with an amber border (hover it for how many checks
 pass). Click it for **Ready to play?**: the mode and player count, a progress bar and one row per check (✓ ready,
 ! or ✕ missing) with a detail and, where the editor can do it, a **Fix**. A fix is one undo step.

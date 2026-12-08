@@ -26,7 +26,8 @@ await withEditor(async (d, page) => {
     console.log(`  shot ${name}.png`);
   };
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   await d.settle();
   // Top view over the stairs-to-be, zoomed in so the pins stand apart.
@@ -84,7 +85,11 @@ await withEditor(async (d, page) => {
     await d.settle(200);
   };
   // Clicked from the page: a Playwright click on the top bar (wider than the page) would scroll the page sideways.
-  const toggleHandles = () => d.eval(() => [...document.querySelectorAll('#topbar button')].find((b) => b.textContent === 'Handles').click());
+  const toggleHandles = async () => {
+    await page.click('#topbar button:has-text("Show")');
+    await page.click('.dd-item:has-text("Handles")');
+    await page.click('#topbar button:has-text("Show")');
+  };
 
   // --- Placing ---------------------------------------------------------------------------------------------
   await d.eval(() => window.__editor.editor.tools.tools.generate.pick('stairs'));

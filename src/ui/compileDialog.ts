@@ -10,6 +10,7 @@ import { logicAnchor } from '../lw/missionAction.ts';
 import { checkMission } from '../lw/missionCheck.ts';
 import { stripHandles } from '../gen/handle.ts';
 import { apiPost } from '../api.ts';
+import { mountInstallPicker } from './installPicker.ts';
 
 export interface CompileOutcome {
   ok: boolean;
@@ -87,11 +88,8 @@ export function mountCompileDialog(editor: Editor): { open(): void } {
   const checksEl = h('div.checks');
   const log = h('pre.compile-log');
   const status = h('div.compile-status');
-  const installEl = h('span.hint', { title: 'Change it with the Game picker in the top bar' });
-  // Read on every open: the install can change from another tab.
-  const showInstall = () => void fetch('/api/config').then((r) => r.json()).then((cfg: { install: string | null }) => {
-    installEl.textContent = cfg.install ?? 'No Lambda Wars install found';
-  });
+  // The install the map is compiled against and started in; switching reloads the page (also File › Game and Settings).
+  const installEl = mountInstallPicker(editor);
   const compileBtn = h('button.primary', {}, 'Compile') as HTMLButtonElement;
   const playBtn = h('button', { disabled: true }, '▶ Launch game') as HTMLButtonElement;
   let lastName = '';
@@ -156,7 +154,6 @@ export function mountCompileDialog(editor: Editor): { open(): void } {
     open() {
       name.value = editor.mapName.replace(/\.vmf$/i, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_');
       void renderChecks();
-      showInstall();
       backdrop.hidden = false;
     },
   };

@@ -6,7 +6,7 @@ import { GRIDS } from './toolbar.ts';
 /** Clickable grid sizes for the status bar, kept as one element so clicks land; the note says how lines thin out. */
 function gridPicker(editor: Editor): { root: HTMLElement; note: HTMLElement } {
   const buttons = GRIDS.map((n) => {
-    const b = h('button', { title: `Grid ${n}` }, String(n));
+    const b = h('button.gs', { title: `Grid ${n}` }, String(n));
     b.addEventListener('click', () => editor.setGrid(n));
     return b;
   });
@@ -52,7 +52,7 @@ function saveReminder(editor: Editor): { pill: HTMLButtonElement; sync(): void }
  * not rebuilt every tick (the asset finder's button goes there).
  */
 export function mountStats(editor: Editor, viewport: HTMLElement, status: HTMLElement, hoverLabel: () => string = () => ''): { right: HTMLElement } {
-  const overlay = h('div.overlay.tr');
+  const overlay = h('div.overlay.tr.stats');
   viewport.append(overlay);
   const mapName = h('b');
   const reminder = saveReminder(editor);
@@ -96,8 +96,8 @@ export function mountStats(editor: Editor, viewport: HTMLElement, status: HTMLEl
       editor.lastAutosave && h('span', {}, 'autosaved ', h('b', {}, editor.lastAutosave.toLocaleTimeString())),
       hover && h('span.hover-label', {}, hover),
       editor.status && h('span', {}, h('b', { style: { color: 'var(--accent)' } }, editor.status)),
-      h('span', {}, 'geometry build ', h('b', {}, `${w.buildMs} ms`)),
-      h('span', { style: { marginLeft: 'auto' } }, 'Press ', h('b', {}, '?'), ' for shortcuts'),
+      h('span.st-build', {}, 'geometry build ', h('b', {}, `${w.buildMs} ms`)),
+      h('span.st-keys', {}, 'Press ', h('b', {}, '?'), ' for shortcuts'),
     ].filter((n): n is HTMLSpanElement => !!n));
   });
   return { right };

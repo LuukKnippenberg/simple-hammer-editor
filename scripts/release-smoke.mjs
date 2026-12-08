@@ -50,7 +50,9 @@ try {
   await page.waitForFunction(() => window.__editor?.ready && !window.__editor.busy(), null, { timeout: 180000 });
   check('an example opens as a copy', await page.evaluate(() => window.__editor.editor.mapName), 'sp_sofia_copy.vmf');
 
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+
+  await page.click('.dd-item:has-text("New map")');
   const dialog = page.locator('.newmap');
   await dialog.waitFor({ state: 'visible' });
   await dialog.locator('button:text-is("Create map")').click();
