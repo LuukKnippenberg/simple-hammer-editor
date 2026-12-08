@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-08
+
 ### Added
 - Added the license texts of the editor and the libraries it uses to the desktop app
 - Added an upload script that puts the desktop app on Steam as a tool next to Lambda Wars
