@@ -6,7 +6,7 @@ import type { Turn } from '../turn.ts';
 
 /**
  * Points of interest: one tool fills a rectangle with a finished area (a square, a parking lot, a
- * Combine checkpoint, ...). See docs/poi-generator-plan.md.
+ * Combine checkpoint, ...). See docs/generators/points-of-interest.md.
  */
 
 export type Landscape = 'city' | 'forest' | 'beach' | 'rocky';

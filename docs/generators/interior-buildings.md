@@ -6,8 +6,7 @@ lights, sometimes stairs to a partial upper floor. Units walk into them and stay
 They come from the **Simple interior building** generator (Generate menu, key 3), from the building generator's
 **Interiors** option, and from points of interest that contain a house (gas station kiosk, farmhouse, chapel, beach
 huts, lighthouse keeper's house) through `interiorHouse()` in `src/gen/interiorHouse.ts`. For buildings made of
-typed rooms (a train station, a customs house) see [rooms.md](rooms.md). Design notes:
-[interior-buildings-plan.md](../interior-buildings-plan.md).
+typed rooms (a train station, a customs house) see [rooms.md](rooms.md).
 
 ## Floor plan
 

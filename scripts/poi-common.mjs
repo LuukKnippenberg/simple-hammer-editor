@@ -1,9 +1,10 @@
 // Shared setup for the POI demo scripts: an empty map with a sun, a ground plane and the lighting preview.
-import { launch, driver } from './browser.mjs';
+import { launch, driver, start3d } from './browser.mjs';
 
 export async function poiSession(name, { ground = 'NATURE/BLENDGRASSGRAVEL002B', size = 4096, terrain = false } = {}) {
   const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  await start3d(page);
   page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) console.log('  [console]', m.text()); });
   page.on('dialog', (dlg) => dlg.accept());

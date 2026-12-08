@@ -16,7 +16,9 @@ export interface Prefs {
   assetDock?: { size: 'hidden' | 'strip' | 'open'; last?: 'strip' | 'open'; height?: number; tab?: string; sources?: Record<string, string> };
   /** The one-time "Try the asset finder (B)" hint was shown. */
   assetHint?: boolean;
-  /** View › Quad: whether it is on, what each pane shows (top left, top right, bottom left, bottom right) and the dividers. */
+  /** View › Quad (unset means on: the editor opens in Quad until a view is picked): whether it is on, what each pane shows (top left, top right, bottom left, bottom right) and the dividers. */
+  /** The tool options card in the view is folded down to its title. */
+  toolCardFolded?: boolean;
   quad?: { on: boolean; views?: import('../render/quadView.ts').PaneKind[]; split?: [number, number] };
 }
 

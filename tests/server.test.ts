@@ -9,7 +9,7 @@ import type { ViteDevServer } from 'vite';
 import { blendFromBody, editorServer, readBody, safeTextureName } from '../server/plugin.ts';
 import { AssetFS } from '../server/assets.ts';
 import { editorContent } from '../server/compile.ts';
-import { libraryFolders, loadConfig } from '../server/config.ts';
+import { libraryFolders, loadConfig, openDir } from '../server/config.ts';
 import { API_HEADER } from '../src/api.ts';
 
 // The compile tools aren't run here: the route is tested against a compile that fails half-way.
@@ -237,6 +237,20 @@ describe('config: Steam libraries and editor.config.json', () => {
     const dir = mkdtempSync(join(tmpdir(), 'she-config-'));
     writeFileSync(join(dir, 'editor.config.json'), '{ "install": "C:/x", }');
     expect(() => loadConfig(dir)).toThrow(/editor\.config\.json is not valid JSON/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('starts Open… in the game mapsrc/, else the editor maps folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'she-open-'));
+    const game = join(dir, 'game'), maps = join(dir, 'maps');
+    mkdirSync(join(game, 'lambdawars', 'maps'), { recursive: true });
+    mkdirSync(maps);
+    // A game without map sources (only compiled maps/) and no game at all fall back to the editor's maps.
+    expect(openDir({ install: game, mod: 'lambdawars', mapsDir: maps })).toBe(maps);
+    expect(openDir({ install: null, mod: 'lambdawars', mapsDir: maps })).toBe(maps);
+    mkdirSync(join(game, 'lambdawars', 'mapsrc'));
+    expect(openDir({ install: game, mod: 'lambdawars', mapsDir: maps })).toBe(join(game, 'lambdawars', 'mapsrc'));
+    expect(openDir({ install: null, mod: 'lambdawars', mapsDir: join(dir, 'none') })).toBeNull();
     rmSync(dir, { recursive: true, force: true });
   });
 });

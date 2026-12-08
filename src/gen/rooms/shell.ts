@@ -1,7 +1,7 @@
 import { Vector2 } from 'three';
 import type { KVNode } from '../../vmf/keyvalues.ts';
 import type { VmfDocument } from '../../vmf/map.ts';
-import { hallBrushes, ROOF_GAP, type HallWall, type Rect as HallRect } from '../hall.ts';
+import { hallBrushes, type HallWall, type Rect as HallRect } from '../hall.ts';
 import type { Rect } from '../poi/types.ts';
 import { roomType } from './types.ts';
 import { WALL, type RoomBox, type RoomLayout, type WallRun } from './model.ts';
@@ -93,6 +93,3 @@ export function roomShell(doc: VmfDocument, layout: RoomLayout, style: RoomStyle
   });
   return { world: hall.world, roof: hall.roof, glass: hall.glass };
 }
-
-/** The roof's height (it floats a little above the walls). */
-export const roofZ = (layout: RoomLayout) => layout.top + ROOF_GAP;

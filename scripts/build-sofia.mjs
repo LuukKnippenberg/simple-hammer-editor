@@ -1,15 +1,17 @@
 // Builds the "Sofia: Battle for the Largo" singleplayer map with the editor (sketch → generate → decorate)
 // and saves it as maps/sp_sofia.vmf, taking screenshots along the way. Requires the dev server.
-import { launch, driver } from './browser.mjs';
+import { launch, driver, start3d } from './browser.mjs';
 
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+await start3d(page);
 page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('404')) console.log('  [console]', m.text()); });
 page.on('dialog', (dlg) => dlg.accept());
 const d = driver(page);
 await d.open('repo:phase3_arena.vmf');
-await page.click('#topbar button:has-text("New")');
+await page.click('#topbar button:has-text("File")');
+await page.click('.dd-item:has-text("New map")');
 await page.dblclick('.newmap [data-template="empty"]');
 
 // 1. The layout as a sketch: height levels, surfaces, features and markers.
@@ -17,7 +19,8 @@ await d.eval(async () => {
   const { buildSofiaSketch } = await import('/src/examples/sofia.ts');
   window.__editor.editor.sketch = buildSofiaSketch();
 });
-await page.click('#topbar button:has-text("Sketch")');
+await page.click('#topbar button:has-text("File")');
+await page.click('.dd-item:has-text("Sketch")');
 await page.waitForTimeout(600);
 await page.click('.sketch-side .seg button:text-is("Height")');
 await page.waitForTimeout(300);

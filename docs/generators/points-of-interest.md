@@ -2,7 +2,7 @@
 
 A point of interest (POI) fills a rectangle with a finished area: a square, a parking lot, a Combine checkpoint, a
 dock. Every POI is built for an RTS: it offers cover, chokepoints, high ground or a place to capture, and always
-leaves routes open for the big units. Design notes: [poi-generator-plan.md](../poi-generator-plan.md).
+leaves routes open for the big units.
 
 Code: `src/gen/poi/` (`kit.ts` the toolkit, `catalog/` the types, `models.ts` the model table, `spec.ts` the stored
 spec, `mapgen.ts` and `sketchPois.ts` the map integration).

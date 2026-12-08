@@ -10,6 +10,7 @@ import { cinemaToolOptions } from './cinemaPanel.ts';
 import { materialThumbnail } from '../assets/thumbnails.ts';
 import { groundHint, groundRows } from './groundPanel.ts';
 import { h } from './dom.ts';
+import { getPref, setPref } from './prefs.ts';
 import { selectModeRows } from './partPanel.ts';
 import { entityToolOptions } from './entityToolOptions.ts';
 import { toolModelField } from './modelField.ts';
@@ -51,13 +52,16 @@ function recentMaterialRows(editor: Editor, browse: () => void): HTMLElement[] {
 /** Small panel in the viewport corner with the active tool's settings; `browse` opens the asset finder on Materials. */
 export function mountToolOptions(editor: Editor, viewport: HTMLElement, browse: () => void): void {
   const box = h('div.overlay.tl.tool-options');
+  let folded = getPref('toolCardFolded') ?? false;
   viewport.append(box);
   const render = () => {
     const name = editor.tools.current.name;
     // Generators have their own panel (generatePanel.ts).
     box.hidden = GENERATE_TOOLS.has(name);
     if (box.hidden) return;
-    const rows: (HTMLElement | string)[] = [h('b', {}, NAMES[name]), h('div.hint', {}, name === 'ground' ? groundHint(editor) : HINTS[name])];
+    // The title row folds the card away (remembered), so it covers less of a small view.
+    const fold = h('button.to-fold', { title: folded ? 'Show the tool options' : 'Fold the tool options away', 'aria-expanded': String(!folded), onclick: () => { folded = !folded; setPref('toolCardFolded', folded || undefined); render(); } }, folded ? '▸' : '▾');
+    const rows: (HTMLElement | string)[] = [h('div.to-head', {}, h('b', {}, NAMES[name]), fold), h('div.hint', {}, name === 'ground' ? groundHint(editor) : HINTS[name])];
     if (name === 'select') rows.push(...selectModeRows(editor, render));
     if (name === 'select' && (editor.tools.tools.select as SelectTool).mode === 'rotate') {
       const tool = editor.tools.tools.select as SelectTool;
@@ -142,6 +146,7 @@ export function mountToolOptions(editor: Editor, viewport: HTMLElement, browse: 
     if (name === 'entity') rows.push(...entityToolOptions(editor, render, () => toolModelField(editor)));
     box.classList.toggle('wide', name === 'entity' || name === 'decal');
     box.classList.toggle('ground', name === 'ground');
+    box.classList.toggle('folded', folded);
     box.replaceChildren(...rows);
   };
   for (const ev of ['toolchange', 'material', 'entityclass', 'kit', 'decal', 'roadstyle', 'selection']) editor.on(ev, render);

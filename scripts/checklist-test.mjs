@@ -43,7 +43,8 @@ await withEditor(async (d, page) => {
   /** New map from the dialog's template card (double-click creates it). */
   const newMap = async (kind) => {
     await closePopover();
-    await page.click('#topbar button:has-text("New")');
+    await page.click('#topbar button:has-text("File")');
+    await page.click('.dd-item:has-text("New map")');
     await page.dblclick(`.newmap [data-template="${kind}"]`);
     await d.settle(REFRESH_WAIT_MS);
     await d.eval(() => { window.__editor.editor.dirty = false; });
@@ -54,7 +55,7 @@ await withEditor(async (d, page) => {
   const fresh = await chipState();
   check('new annihilation map: chip', fresh, { text: 'Annihilation · ready ✓ ▾', ready: true });
   check('chip status equals the model', fresh.text.endsWith(`${await modelStatus()} ▾`), true);
-  check('chip title gives the count', await chip.getAttribute('title'), 'Map checklist: 6 of 6 checks pass. Click for the list.');
+  check('chip title gives the count', await chip.getAttribute('title'), 'Map checklist (F4): Annihilation, 6 of 6 checks pass. Click for the list.');
   console.log(`     chip width ${Math.round((await chip.boundingBox()).width)} px`);
   await shot('chip-green-annihilation');
 

@@ -36,7 +36,7 @@ Code: `src/audio/` (`soundscapes.ts`, `engine.ts`, `listener.ts`, `localSounds.t
 
 ## Audio preview
 
-**🔊 Audio** in the top bar (browsers only allow sound after a click) plays the map:
+**Audio** (the speaker in the top bar) (browsers only allow sound after a click) plays the map:
 
 - the soundscape of the zone at the ground point in the middle of the screen (the RTS camera hangs high above it),
   or of the camera itself when it is low, cross-fading between soundscapes; loops play continuously and random

@@ -8,7 +8,8 @@ const prefix = process.argv[2] ?? 'shapes';
 
 await withEditor(async (d, page) => {
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
   const W = 40, H = 32;
   await d.eval(async ([W, H]) => {
@@ -27,7 +28,8 @@ await withEditor(async (d, page) => {
     s.surroundings = { style: 'city' };
     window.__editor.editor.sketch = s;
   }, [W, H]);
-  await page.click('#topbar button:has-text("Sketch")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("Sketch")');
   await page.waitForTimeout(800);
   await page.click('.sketch-side .seg button:text-is("Shapes")');
   await page.waitForTimeout(300);

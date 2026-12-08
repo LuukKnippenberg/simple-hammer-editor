@@ -27,7 +27,8 @@ await withEditor(async (d, page) => {
   const dialog = page.locator('.newmap');
   const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
   const openWizard = async () => {
-    await page.click('#topbar button:has-text("New")');
+    await page.click('#topbar button:has-text("File")');
+    await page.click('.dd-item:has-text("New map")');
     await dialog.waitFor({ state: 'visible' });
     // The names in maps/ arrive a moment later.
     await page.waitForTimeout(400);

@@ -5,14 +5,16 @@ import { withEditor } from './browser.mjs';
 await withEditor(async (d, page) => {
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('404')) console.log('  [console]', m.text()); });
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
 
   await d.eval(async () => {
     const { buildDistrictSketch } = await import('/src/examples/district.ts');
     window.__editor.editor.sketch = buildDistrictSketch();
   });
-  await page.click('#topbar button:has-text("Sketch")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("Sketch")');
   await page.waitForTimeout(600);
   await d.shot('district-01-sketch');
   await page.click('.sketch-side button:has-text("Generate 3D map")');

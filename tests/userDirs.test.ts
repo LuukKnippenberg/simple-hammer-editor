@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { request, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { editorDirs, seedMaps } from '../server/config.ts';
@@ -15,6 +15,8 @@ const files = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name))).sort();
 
 let rootBefore: string[];
+/** When the bundled example was last changed (seconds): 1 March 2026. */
+const EXAMPLE_TIME = Date.UTC(2026, 2, 1) / 1000;
 
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'she-dirs-'));
@@ -26,6 +28,7 @@ beforeAll(async () => {
   mkdirSync(join(root, 'maps'));
   writeFileSync(join(root, 'maps', 'example.vmf'), 'versioninfo\n{\n}\n');
   writeFileSync(join(root, 'maps', 'example.sketch.json'), '{}');
+  utimesSync(join(root, 'maps', 'example.vmf'), EXAMPLE_TIME, EXAMPLE_TIME);
   // No game folders: nothing is read or written outside the temp folder.
   mkdirSync(user);
   writeFileSync(join(user, 'editor.config.json'), JSON.stringify({ gameDirs: [], searchDirs: [], sdkBinDir: join(tmp, 'no-sdk') }));
@@ -60,6 +63,10 @@ describe('installed app: user files apart from the install', () => {
     expect(files(maps)).toEqual(['example.sketch.json', 'example.vmf']);
     const list = JSON.parse((await call('GET', '/api/maps')).text) as { id: string }[];
     expect(list.map((m) => m.id)).toContain('repo:example.vmf');
+  });
+
+  it('keeps the example maps’ own times, not the time of the first start', () => {
+    expect(statSync(join(maps, 'example.vmf')).mtimeMs).toBe(EXAMPLE_TIME * 1000);
   });
 
   it('saves maps, sidecars and autosaves to the user folders', async () => {

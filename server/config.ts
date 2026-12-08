@@ -53,11 +53,12 @@ export function editorDirs(dirs: string | EditorDirs): Required<EditorDirs> {
 /**
  * Seeds an empty maps folder with the bundled example maps, the first time an installed app starts. Never
  * overwrites: a folder that exists already (even empty, after the user deleted the examples) is left alone.
+ * The copies keep the bundled files' times (when each example was last changed), which Recent shows.
  */
 export function seedMaps(dirs: Required<EditorDirs>): void {
   const bundled = join(dirs.root, 'maps');
   if (samePath(bundled, dirs.maps) || existsSync(dirs.maps) || !existsSync(bundled)) return;
-  cpSync(bundled, dirs.maps, { recursive: true });
+  cpSync(bundled, dirs.maps, { recursive: true, preserveTimestamps: true });
 }
 
 interface UserConfig {
@@ -182,6 +183,15 @@ export function loadConfig(where: string | EditorDirs): EditorConfig {
     userDir: paths.user,
     mapsDir: paths.maps,
   };
+}
+
+/**
+ * The folder Open… starts in (the desktop app's file dialog): the active install's map sources
+ * (`lambdawars/mapsrc`, where the game keeps its .vmf files; `maps/` only holds compiled .bsp files), else the
+ * editor's own maps folder, else null (the dialog's own default).
+ */
+export function openDir(cfg: Pick<EditorConfig, 'install' | 'mod' | 'mapsDir'>): string | null {
+  return firstExisting([cfg.install && join(cfg.install, cfg.mod, 'mapsrc'), cfg.mapsDir].filter((d): d is string => !!d));
 }
 
 /** Stores the active install in editor.config.json, keeping the file's other settings. */

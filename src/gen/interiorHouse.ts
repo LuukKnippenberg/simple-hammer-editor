@@ -9,8 +9,8 @@ import { INTERIOR_STYLES, type InteriorStyleName } from './styles.ts';
 import type { FeatureEntity } from './facadeFeatures.ts';
 
 /**
- * Options for an enterable, open-top house (see docs/interior-buildings-plan.md and
- * docs/generators-roadmap.md). The point-of-interest generator builds its houses through this.
+ * Options for an enterable, open-top house (see docs/generators/interior-buildings.md). The point-of-interest
+ * generator builds its houses through this.
  */
 export interface InteriorHouseOptions {
   seed: number;

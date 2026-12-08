@@ -50,7 +50,8 @@ interface Tab { name: string; button: HTMLButtonElement; badge: HTMLElement; pan
 /**
  * The panel column with a labelled rail of panels on its right. Panels follow the tool in use (`follow`) unless
  * the pin in the header is on, or the user opened the panel themself since the last tool switch.
- * Alt+1…9 open the panels in rail order, Alt+P toggles the pin.
+ * Alt+1…9 open the panels in rail order, Alt+P toggles the pin. Clicking the open panel's rail item (or its Alt key)
+ * closes the panel column, leaving only the rail, so the view gets the width; any panel opened by hand brings it back.
  */
 export function mountSidebar(sidebar: HTMLElement): SidebarTabs {
   const title = h('span.panel-title');
@@ -63,11 +64,22 @@ export function mountSidebar(sidebar: HTMLElement): SidebarTabs {
   let pinned = false;
   /** The user opened the current panel themself: it stays until the next tool switch. */
   let held = false;
+  /** Only the rail shows (the open panel was clicked again). */
+  let collapsed = false;
+  const setCollapsed = (on: boolean) => {
+    collapsed = on;
+    sidebar.classList.toggle('collapsed', on);
+    const t = current ? tabs.get(current) : undefined;
+    if (t) t.button.classList.toggle('active', !on);
+    syncTips();
+  };
 
   const ordered = () => [...tabs.values()].sort((a, b) => a.order - b.order);
   const syncTip = (t: Tab) => {
-    for (const [k, v] of Object.entries(tip(t.detail ? `${t.name}: ${t.detail}` : t.name, t.key))) if (v) t.button.setAttribute(k, v);
+    const label = t.name === current && !collapsed && t.panel ? `${t.name}: ${t.detail ? `${t.detail}. ` : ''}Click again to close the panel` : t.detail ? `${t.name}: ${t.detail}` : t.name;
+    for (const [k, v] of Object.entries(tip(label, t.key))) if (v) t.button.setAttribute(k, v);
   };
+  const syncTips = () => { for (const t of tabs.values()) syncTip(t); };
   const syncPin = () => {
     pinBtn.classList.toggle('active', pinned);
     pinBtn.setAttribute('aria-pressed', String(pinned));
@@ -99,10 +111,13 @@ export function mountSidebar(sidebar: HTMLElement): SidebarTabs {
     title.textContent = next.name;
     if (prev !== next) body.scrollTop = next.scroll;
     current = name;
+    if (collapsed) setCollapsed(false);
+    else syncTips();
   };
   const open = (name: string) => {
     const t = tabs.get(name);
     if (t?.run) return t.run();
+    if (name === current && !collapsed) return setCollapsed(true);
     show(name);
     held = true;
   };
@@ -146,7 +161,8 @@ export function mountSidebar(sidebar: HTMLElement): SidebarTabs {
     },
     show,
     follow(name, focus) {
-      if (pinned || held || !tabs.get(name)?.panel) return false;
+      // A closed panel column stays closed while the user works; the rail still marks the panel.
+      if (pinned || held || collapsed || !tabs.get(name)?.panel) return false;
       const switched = current !== name;
       show(name);
       // Scroll to the part the tool needs, only when the panel was not open already (so a click inside it stays put).

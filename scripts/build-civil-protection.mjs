@@ -9,7 +9,8 @@ await withEditor(async (d, page) => {
   const shotsOnly = process.argv.includes('--shots');
   if (!shotsOnly) {
   await d.open('repo:phase3_arena.vmf');
-  await page.click('#topbar button:has-text("New")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("New map")');
   await page.dblclick('.newmap [data-template="empty"]');
 
   // 1. The layout as a sketch: surfaces, buildings, walls, POIs and the start marker.
@@ -17,7 +18,8 @@ await withEditor(async (d, page) => {
     const { buildCivilSketch } = await import('/src/examples/civilProtection.ts');
     window.__editor.editor.sketch = buildCivilSketch();
   });
-  await page.click('#topbar button:has-text("Sketch")');
+  await page.click('#topbar button:has-text("File")');
+  await page.click('.dd-item:has-text("Sketch")');
   await page.waitForTimeout(800);
   await page.click('.sketch-side .seg button:text-is("Surface")');
   await page.waitForTimeout(300);

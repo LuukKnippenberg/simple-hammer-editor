@@ -1,0 +1,32 @@
+{
+  "app": [
+    "main.mjs",
+    "preload.cjs",
+    "package.json",
+    "server/standalone.mjs",
+    "dist/index.html",
+    "dist/lambdawars-wordmark.png",
+    "dist/assets/index-*.js",
+    "dist/assets/index-*.css"
+  ],
+  "project": [
+    "content/materials/she/blend/*.vmt",
+    "maps/sp_sofia.vmf",
+    "maps/sp_sofia.sketch.json",
+    "maps/sp_sofia.mission.json",
+    "maps/sp_garden_district.vmf",
+    "maps/sp_garden_district.sketch.json",
+    "maps/sp_garden_district.mission.json"
+  ],
+  "licenses": {
+    "simple-hammer-editor.txt": "LICENSE",
+    "three.txt": "node_modules/three/LICENSE",
+    "three-mesh-bvh.txt": "node_modules/three-mesh-bvh/LICENSE"
+  },
+  "electronLocales": ["en-US"],
+  "budgetMB": {
+    "app": 4,
+    "project": 25,
+    "total": 400
+  }
+}

@@ -12,6 +12,9 @@ export interface Install {
  * Picks the Lambda Wars install the editor works with: textures, models and entity definitions come from
  * it first, and maps are compiled against and launched from it. Switching reloads the page.
  */
+/** The install a "changed in another tab" toast was last shown for. */
+let toastedInstall: string | null | undefined;
+
 export function mountInstallPicker(editor: Editor): HTMLSelectElement {
   const select = h('select.install', { title: 'Lambda Wars install: assets, compile and launch' });
   let active: string | null = null;
@@ -21,13 +24,15 @@ export function mountInstallPicker(editor: Editor): HTMLSelectElement {
       // Switched from another tab: compiles already go to the new install; textures update on reload.
       active = cfg.install;
       select.value = cfg.install ?? '';
-      toast(editor.container, `The game install was changed in another tab to ${select.selectedOptions[0]?.textContent?.replace('Game: ', '') ?? cfg.install}. Reload to update textures.`, 6000);
+      // Several pickers are mounted (Settings, the compile dialog): one toast per switch.
+      if (cfg.install !== toastedInstall) toast(editor.container, `The game install was changed in another tab to ${select.selectedOptions[0]?.textContent ?? cfg.install}. Reload to update textures.`, 6000);
+      toastedInstall = cfg.install;
       return;
     }
     active = cfg.install;
     if (!cfg.installs.length) select.append(h('option', { value: '' }, 'No Lambda Wars install found'));
     for (const i of cfg.installs) {
-      select.append(h('option', { value: i.dir, title: i.dir }, `Game: ${i.name}`));
+      select.append(h('option', { value: i.dir, title: i.dir }, i.name));
     }
     select.value = cfg.install ?? '';
   });

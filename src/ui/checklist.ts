@@ -73,7 +73,8 @@ export function mountChecklistChip(editor: Editor): HTMLElement {
   const modeEl = h('span.cl-mode');
   const countEl = h('span.cl-count');
   const caret = h('span.cl-caret', {}, '▾');
-  const chip = h('button.cl-chip', { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, modeEl, countEl, caret);
+  const sepEl = h('span.cl-sep', {}, '·');
+  const chip = h('button.cl-chip', { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, modeEl, sepEl, countEl, caret);
   const pop = h('div.cl-pop', { role: 'dialog', 'aria-label': 'Map checklist', hidden: true });
   document.body.append(pop);
   let picking = false;
@@ -101,8 +102,8 @@ export function mountChecklistChip(editor: Editor): HTMLElement {
     clearTimeout(timer);
     const list = currentChecklist(editor);
     modeEl.textContent = modeInfo(list.mode).label;
-    countEl.textContent = `· ${checklistStatus(list)}`;
-    chip.title = `Map checklist: ${list.ready} of ${list.total} checks pass. Click for the list.`;
+    countEl.textContent = checklistStatus(list);
+    chip.title = `Map checklist (F4): ${modeInfo(list.mode).title}, ${list.ready} of ${list.total} checks pass. Click for the list.`;
     chip.classList.toggle('ready', list.allReady);
     if (!pop.hidden) renderPopover(list);
   };
@@ -123,6 +124,11 @@ export function mountChecklistChip(editor: Editor): HTMLElement {
     render();
   };
   chip.addEventListener('click', () => setOpen(pop.hidden));
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'F4' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    setOpen(pop.hidden);
+  });
   document.addEventListener('mousedown', (e) => {
     if (!pop.hidden && !pop.contains(e.target as Node) && !chip.contains(e.target as Node)) setOpen(false);
   });

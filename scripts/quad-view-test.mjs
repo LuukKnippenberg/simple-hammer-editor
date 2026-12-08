@@ -1,4 +1,4 @@
-// Quad view (View › Quad) check: on/off and remembered after a reload, pane cycling, maximise and restore (Shift+Z),
+// Quad view (View › Quad) check: on when no view is stored, on/off and remembered after a reload, pane cycling, maximise and restore (Shift+Z),
 // grid 1/16/512 with line thinning, moving and resizing in the Front and Side panes (heights change, one undo step
 // each), the 2D gizmos (W arrows and centre square, Shift free; E ring with 15° steps; R handles, Alt from the
 // centre; hold V snap move with the hidden axis kept), Block and Entity in 2D panes, and F centring the 2D panes.
@@ -62,12 +62,22 @@ await withEditor(async (d, page) => {
     return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
   });
 
-  // An empty map; quad is off until chosen.
+  // A stored 3D choice opens in 3D (withEditor stores it); with nothing stored the editor opens in Quad.
+  const reload = async () => {
+    await page.reload();
+    await page.waitForFunction(() => window.__editor?.ready, null, { timeout: 120000 });
+    await d.settle(300);
+  };
   await d.open('repo:phase3_arena.vmf');
+  check('a stored 3D choice opens in 3D', await layout(), '3d');
   await d.eval(() => localStorage.removeItem('she.pref.quad'));
+  await reload();
+  check('nothing stored opens in Quad', await layout(), 'quad');
   await d.eval(() => window.__editor.editor.loadDocument(window.__editor.editor.doc.constructor.empty(), 'quad-test.vmf'));
   await d.settle(300);
-  check('quad off by default', await layout(), '3d');
+  check('opening a map keeps Quad', await layout(), 'quad');
+  await pickLayout('3d');
+  check('View › 3D leaves Quad', await layout(), '3d');
 
   // On, remembered after a reload; 3D turns it off, also remembered.
   await pickLayout('quad');
