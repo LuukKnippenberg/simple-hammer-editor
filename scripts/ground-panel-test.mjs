@@ -1,4 +1,4 @@
-// Ground tool panel (src/ui/groundPanel.ts): Texture and Shape mode groups with their hints, the blend card whose
+// Ground tool panel (src/ui/groundPanel.ts): the Shape and Paint tabs with their hints, the blend card whose
 // Change… opens the material blender, every two-texture set picked there and painted, layer tiles (Base = Erase),
 // the brush sliders, noise fill for selected patches only (one undo step), and Turn into terrain for a floor.
 // Exits non-zero when a check fails.
@@ -48,6 +48,9 @@ await withEditor(async (d, page) => {
   await d.settle();
   await d.eval(async () => (await import('/src/ui/toolbar.ts')).setToolButtons(window.__editor.editor, 'ground'));
   await settle(800);
+  check('the panel opens on Shape', await page.locator(`${panel} .gp-tabs button.on`).textContent(), 'Shape');
+  await click(`${panel} .gp-tabs button[data-tab="paint"]`);
+  check('the Paint tab paints', (await tool()).mode, 'paint');
 
   // ---- 2. The blend card replaces the drop-down; Change… opens the blender on this blend ----
   check('no drop-down left in the panel', await page.locator(`${panel} select`).count(), 0);
@@ -120,19 +123,22 @@ await withEditor(async (d, page) => {
   check('hint in Erase', await hint(), 'Drag to bring back the base.');
   await shot('erase');
 
-  // ---- 1. Mode groups and hints ----
-  check('mode groups', await page.locator(`${panel} .gp-l`).allTextContents(), ['Texture', 'Shape']);
+  // ---- 1. Tabs and hints ----
+  check('tabs', await page.locator(`${panel} .gp-tabs button`).allTextContents(), ['Shape', 'Paint']);
+  await click(`${panel} .gp-tabs button[data-tab="shape"]`);
   const hints = {};
-  for (const m of ['raise', 'lower', 'smooth', 'flatten']) {
+  for (const m of ['raise', 'lower', 'smooth', 'flatten', 'ramp']) {
     await click(`${panel} button[data-mode="${m}"]`);
-    hints[m] = [await hint(), await page.locator(`${panel} .gp-tile`).count()];
+    hints[m] = [await hint(), await page.locator(`${panel} .row > label`).allTextContents()];
   }
-  check('Shape modes: hints, and no layer tiles', hints, {
-    raise: ['Drag to raise the ground.', 0], lower: ['Drag to lower the ground.', 0],
-    smooth: ['Drag to even out bumps.', 0], flatten: ['Drag to level the ground to where you started.', 0],
+  check('Shape modes: hints and settings', hints, {
+    raise: ['Hold or drag to raise the ground.', ['Radius', 'Speed', 'Edge']], lower: ['Hold or drag to lower the ground.', ['Radius', 'Speed', 'Edge']],
+    smooth: ['Hold or drag to even out bumps.', ['Radius', 'Strength', 'Edge']], flatten: ['Hold or drag to level the ground.', ['Height', 'Radius', 'Strength', 'Edge']],
+    ramp: ['Drag from one end of the ramp to the other.', ['Width', 'Edge']],
   });
+  check('no layer tiles in Shape', await page.locator(`${panel} .gp-tile`).count(), 0);
   await shot('shape-mode');
-  await click(`${panel} button[data-mode="paint"]`);
+  await click(`${panel} .gp-tabs button[data-tab="paint"]`);
   check('back to Paint keeps a painted layer', await tool(), { set: 'BLENDS/FOREST_GRASS10', layer: 3, mode: 'paint' });
 
   // ---- 5. Brush ----

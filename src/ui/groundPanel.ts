@@ -1,23 +1,27 @@
 import type { Editor } from '../editor.ts';
-import { makeTerrain, type GroundTool } from '../edit/groundTool.ts';
-import { GROUND_SETS, type GroundMode } from '../edit/terrain.ts';
+import { RADIUS_MAX, RADIUS_MIN, isPainting, makeTerrain, type GroundTool } from '../edit/groundTool.ts';
+import { GROUND_SETS, WALK_ALL, WALK_MAX, walkLabel, type GroundMode } from '../edit/terrain.ts';
 import { BLEND_FOLDER } from '../edit/multiblend.ts';
 import { loadVmt } from '../assets/vmt.ts';
 import { textureThumbnail } from '../assets/thumbnails.ts';
 import { openBlender } from './blender.ts';
 import { h, toast } from './dom.ts';
+import { getPref, setPref } from './prefs.ts';
 import './groundPanel.css';
 
 const HINTS: Record<GroundMode, string> = {
   paint: 'Drag on terrain to paint the selected layer.',
   erase: 'Drag to bring back the base.',
-  raise: 'Drag to raise the ground.',
-  lower: 'Drag to lower the ground.',
-  smooth: 'Drag to even out bumps.',
-  flatten: 'Drag to level the ground to where you started.',
+  raise: 'Hold or drag to raise the ground.',
+  lower: 'Hold or drag to lower the ground.',
+  smooth: 'Hold or drag to even out bumps.',
+  flatten: 'Hold or drag to level the ground.',
+  ramp: 'Drag from one end of the ramp to the other.',
 };
 const TEXTURE_MODES: [GroundMode, string][] = [['paint', 'Paint'], ['erase', 'Erase']];
-const SHAPE_MODES: [GroundMode, string][] = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten']];
+const SHAPE_MODES: [GroundMode, string][] = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp']];
+/** The shape mode the Shape tab goes back to. */
+let lastShape: GroundMode = 'raise';
 
 const short = (path: string) => path.split('/').pop() ?? path;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 'es'}`;
@@ -28,8 +32,9 @@ const selectedPatches = (editor: Editor) => [...editor.selection.solids].filter(
 /** The Ground tool's hint line: what a drag does in this mode, and that a selection limits it. */
 export function groundHint(editor: Editor): string {
   const tool = editor.tools.tools.ground as GroundTool;
+  restore(tool);
   const n = selectedPatches(editor).length;
-  return HINTS[tool.mode] + (n ? ` Only the ${n === 1 ? 'selected patch changes' : `${n} selected patches change`}.` : '');
+  return (tool.picking ? 'Click the ground at the height you want.' : HINTS[tool.mode]) + (n ? ` Only the ${n === 1 ? 'selected patch changes' : `${n} selected patches change`}.` : '');
 }
 
 /** A two-texture set's textures: the first (Erase brings it back) and the second (Paint shows it). */
@@ -50,11 +55,134 @@ function thumb(texture: string | Promise<string>, size = 128): HTMLImageElement 
   return img;
 }
 
-/**
- * The Ground tool's options: Texture and Shape modes, the blend card (Change… opens the material blender), the
- * layers as texture tiles, the brush, and the noise fill for selected patches (or Turn into terrain for floors).
- */
+type Slider = { label: string; min: number; max: number; step: number; value: number; fmt: (v: number) => string; set: (v: number) => void; title?: string };
+
+function slider(o: Slider): HTMLElement {
+  const out = h('span.gp-val', {}, o.fmt(o.value));
+  const range = h('input', { type: 'range', min: o.min, max: o.max, step: o.step, value: o.value, 'aria-label': o.label }) as HTMLInputElement;
+  range.addEventListener('input', () => { o.set(Number(range.value)); out.textContent = o.fmt(Number(range.value)); });
+  return h('div.row', { title: o.title ?? '' }, h('label', {}, o.label), range, out);
+}
+
+const radiusSlider = (tool: GroundTool) => slider({
+  label: 'Radius', min: RADIUS_MIN, max: RADIUS_MAX, step: 16, value: tool.radius, fmt: String, set: (v) => (tool.radius = v),
+  title: 'Shift + mouse wheel changes it too',
+});
+const strengthSlider = (tool: GroundTool) => slider({
+  label: 'Strength', min: 0.05, max: 1, step: 0.05, value: tool.strength, fmt: (v) => v.toFixed(2), set: (v) => (tool.strength = v),
+});
+const edgeSlider = (tool: GroundTool) => slider({
+  label: 'Edge', min: 0.1, max: 1, step: 0.1, value: tool.edge, fmt: (v) => (v > 0.75 ? 'soft' : v > 0.35 ? 'medium' : 'hard'), set: (v) => (tool.edge = v),
+});
+
+function modeButtons(tool: GroundTool, modes: [GroundMode, string][], render: () => void): HTMLElement {
+  return h('div.seg.gp-modes', {}, ...modes.map(([m, l]) => {
+    const b = h(tool.mode === m ? 'button.active' : 'button', { onclick: () => { tool.mode = m; tool.picking = false; render(); } }, l);
+    b.dataset.mode = m;
+    return b;
+  }));
+}
+
+/** The Ground tool's options: a Shape and a Paint tab, and Turn into terrain for a selected floor. */
 export function groundRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
+  restore(tool);
+  const painting = isPainting(tool.mode);
+  if (!painting) lastShape = tool.mode;
+  const tab = (id: 'shape' | 'paint', label: string) => {
+    const on = (id === 'paint') === painting;
+    const b = h(on ? 'button.on' : 'button', {
+      role: 'tab', 'aria-selected': String(on),
+      onclick: () => {
+        if (on) return;
+        tool.mode = id === 'paint' ? 'paint' : lastShape;
+        tool.picking = false;
+        setPref('groundTab', id);
+        render();
+      },
+    }, label);
+    b.dataset.tab = id;
+    return b;
+  };
+  const rows = [
+    h('div.gp-tabs', { role: 'tablist' }, tab('shape', 'Shape'), tab('paint', 'Paint')),
+    ...(painting ? paintRows(editor, tool, render) : shapeRows(tool, render)),
+  ];
+  const floors = [...editor.selection.solids].filter((s) => !s.entity && !s.isDisplacement);
+  if (floors.length) {
+    rows.push(h('button.gp-wide', {
+      title: 'Replace the selected floor brushes with displacement terrain in this blend',
+      onclick: () => { const n = makeTerrain(editor, floors, tool.set); render(); toast(editor.container, `Made ${n} terrain patches`); },
+    }, `Turn ${floors.length} selected floor${floors.length > 1 ? 's' : ''} into terrain`));
+  } else if (!painting || !(selectedPatches(editor).length && editor.materials.get(tool.set).multiblend)) {
+    rows.push(h('div.gp-note', {}, painting && editor.materials.get(tool.set).multiblend ? 'Select terrain patches to noise-fill them. A selected floor brush shows ' : 'A selected floor brush shows ',
+      h('b', {}, 'Turn into terrain'), ' here instead.'));
+  }
+  return rows;
+}
+
+let restored = false;
+
+/** The tab used last and what was shown on the ground; the first time the tool starts in Shape. */
+function restore(tool: GroundTool): void {
+  if (restored) return;
+  restored = true;
+  if (getPref('groundTab') === 'paint') tool.mode = 'paint';
+  tool.showWalk = getPref('groundWalk') ?? tool.showWalk;
+  tool.showContours = getPref('groundContours') ?? tool.showContours;
+}
+
+/** The Shape tab: modes, brush, the height to flatten to, and what is shown on the ground. */
+function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
+  const rows: HTMLElement[] = [modeButtons(tool, SHAPE_MODES, render)];
+  if (tool.mode === 'flatten') {
+    const height = h('input', { type: 'number', step: '8', value: tool.flattenTo === null ? '' : String(tool.flattenTo), placeholder: 'where I start', 'aria-label': 'Height to flatten to', title: 'Empty: the height where the drag starts' }) as HTMLInputElement;
+    height.addEventListener('change', () => {
+      tool.flattenTo = height.value.trim() === '' || Number.isNaN(Number(height.value)) ? null : Number(height.value);
+      height.blur();
+      render();
+    });
+    const pick = h(tool.picking ? 'button.active' : 'button', { title: 'Then click the ground: its height becomes the height to flatten to', onclick: () => { tool.picking = !tool.picking; render(); } }, 'Pick');
+    const clear = h('button', { title: 'Back to the height where the drag starts', disabled: tool.flattenTo === null, onclick: () => { tool.flattenTo = null; render(); } }, '✕');
+    rows.push(h('div.row.gp-height', {}, h('label', {}, 'Height'), height, pick, clear));
+  }
+  rows.push(tool.mode === 'ramp'
+    ? slider({ label: 'Width', min: RADIUS_MIN * 2, max: RADIUS_MAX, step: 32, value: tool.radius * 2, fmt: String, set: (v) => (tool.radius = v / 2) })
+    : radiusSlider(tool));
+  if (tool.mode === 'raise' || tool.mode === 'lower') rows.push(slider({ label: 'Speed', min: 16, max: 512, step: 16, value: tool.speed, fmt: (v) => `${v} /s`, set: (v) => (tool.speed = v), title: 'Units a second while you hold the button' }));
+  else if (tool.mode !== 'ramp') rows.push(strengthSlider(tool));
+  rows.push(edgeSlider(tool));
+  const check = (label: string, on: boolean, title: string, set: (v: boolean) => void) => {
+    const box = h('input', { type: 'checkbox', checked: on }) as HTMLInputElement;
+    box.addEventListener('change', () => { set(box.checked); box.blur(); render(); });
+    return h('label.check', { title }, box, ` ${label}`);
+  };
+  rows.push(h('div.gp-checks', {},
+    check('Show where units can walk', tool.showWalk, 'Colours the slopes while you shape', (v) => { tool.showWalk = v; setPref('groundWalk', v); }),
+    ...(tool.showWalk ? [h('div.gp-key', {},
+      h('span.all', {}, `to ${WALK_ALL}° everyone`), h('span.small', {}, `to ${WALK_MAX}° small units`), h('span.none', {}, 'steeper: nobody'))] : []),
+    check('Contour lines', tool.showContours, 'A line every 32 units of height, and shading', (v) => { tool.showContours = v; setPref('groundContours', v); })));
+  const under = h('div.gp-under', {});
+  const show = () => {
+    if (!under.isConnected) return;
+    const u = tool.under;
+    const text = u ? `Height ${Math.round(u.z)} · slope ${Math.round(u.slope)}°${u.slope >= 2 ? ` · ${walkLabel(u.slope)}` : ''}` : 'Point at the ground to see its height';
+    if (under.textContent !== text) under.textContent = text;
+  };
+  watchUnder = show;
+  under.textContent = 'Point at the ground to see its height';
+  rows.push(under, h('div.hint.gp-keys', {}, tool.mode === 'ramp' ? 'Shift + wheel: width · Esc: cancel' : 'Ctrl: opposite · Shift: smooth · Shift + wheel: radius'));
+  return rows;
+}
+
+/** Refreshes the line with the height under the cursor; called every frame. */
+let watchUnder: () => void = () => {};
+export const groundFrame = (): void => watchUnder();
+
+/**
+ * The Paint tab: the modes, the blend card (Change… opens the material blender), the layers as texture tiles, the
+ * brush, and the noise fill for selected patches.
+ */
+function paintRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
   const info = editor.materials.get(tool.set);
   // The layers depend on the material's VMT: draw again once it is read.
   if (!info.loaded) void editor.materials.ready(tool.set).then(render);
@@ -62,14 +190,7 @@ export function groundRows(editor: Editor, tool: GroundTool, render: () => void)
   const set = GROUND_SETS.find((g) => g.material === tool.set.toUpperCase());
   const textures: (string | Promise<string>)[] = def ? def.layers.map((l) => l.texture) : [0, 1].map((i) => setTextures(tool.set).then((t) => t[i]));
   const kinds = def ? def.layers.map((_, i) => (i ? `Layer ${i}` : 'Base')) : ['First', 'Second'];
-  const painting = tool.mode === 'paint' || tool.mode === 'erase';
   if (def) tool.layer = Math.max(1, Math.min(tool.layer, def.layers.length - 1));
-
-  const modeGroup = (label: string, modes: [GroundMode, string][]) => h('div.gp-grp', {}, h('span.gp-l', {}, label), h('div.seg', {}, ...modes.map(([m, l]) => {
-    const b = h(tool.mode === m ? 'button.active' : 'button', { onclick: () => { tool.mode = m; render(); } }, l);
-    b.dataset.mode = m;
-    return b;
-  })));
 
   const name = set?.label ?? short(tool.set).toLowerCase();
   const sub = set ? 'Two-texture set · 2 textures'
@@ -80,57 +201,36 @@ export function groundRows(editor: Editor, tool: GroundTool, render: () => void)
     h('button.gp-change', { title: 'Open the material blender on this blend: pick another one or edit it', onclick: () => void openBlender(editor, { material: tool.set, layer: tool.layer, from: 'Ground › Change' }) }, 'Change…'));
 
   const rows: HTMLElement[] = [
-    h('div.gp-modes', {}, modeGroup('Texture', TEXTURE_MODES), modeGroup('Shape', SHAPE_MODES)),
+    modeButtons(tool, TEXTURE_MODES, render),
     h('div.gp-sh', {}, h('h3', {}, 'Blend'), h('span', {}, 'the material on this terrain')),
     card,
   ];
 
-  if (painting) {
-    const tiles = textures.map((t, i) => {
-      // Layers 1–3 (or the second texture) paint; the base (or the first) is what Erase brings back.
-      const on = i === 0 ? tool.mode === 'erase' : tool.mode === 'paint' && (def ? tool.layer === i : true);
-      const tile = h(`button.gp-tile${on ? '.on' : ''}${tool.mode === 'erase' && i > 0 ? '.dim' : ''}` as 'button', {
-        title: typeof t === 'string' ? t : undefined,
-        onclick: () => {
-          if (i === 0) tool.mode = 'erase';
-          else { tool.mode = 'paint'; tool.layer = i; }
-          render();
-        },
-      }, thumb(t), h('span.gp-k', {}, kinds[i]), h('span.gp-tex', {}, typeof t === 'string' ? short(t) : ''));
-      if (typeof t !== 'string') void t.then((x) => { tile.title = x; tile.querySelector('.gp-tex')!.textContent = short(x); });
-      tile.dataset.layer = String(i);
-      return tile;
-    });
-    rows.push(def
-      ? h('div.gp-sh', {}, h('h3', {}, 'Layer'), h('span', {}, tool.mode === 'erase' ? 'Erase paints the base back' : 'click a tile to paint with it'))
-      : h('div.gp-sh', {}, h('h3', {}, 'Textures')));
-    if (!def) rows.push(h('div.hint', {}, 'Paint shows the second, Erase brings back the first.'));
-    rows.push(h('div.gp-tiles', {}, ...tiles));
-  }
-
-  const slider = (label: string, min: number, max: number, step: number, value: number, fmt: (v: number) => string, set: (v: number) => void) => {
-    const out = h('span.gp-val', {}, fmt(value));
-    const range = h('input', { type: 'range', min, max, step, value, 'aria-label': label }) as HTMLInputElement;
-    range.addEventListener('input', () => { set(Number(range.value)); out.textContent = fmt(Number(range.value)); });
-    return h('div.row', {}, h('label', {}, label), range, out);
-  };
-  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')),
-    slider('Radius', 32, 512, 16, tool.radius, String, (v) => (tool.radius = v)),
-    slider('Strength', 0.05, 1, 0.05, tool.strength, (v) => v.toFixed(2), (v) => (tool.strength = v)));
+  const tiles = textures.map((t, i) => {
+    // Layers 1–3 (or the second texture) paint; the base (or the first) is what Erase brings back.
+    const on = i === 0 ? tool.mode === 'erase' : tool.mode === 'paint' && (def ? tool.layer === i : true);
+    const tile = h(`button.gp-tile${on ? '.on' : ''}${tool.mode === 'erase' && i > 0 ? '.dim' : ''}` as 'button', {
+      title: typeof t === 'string' ? t : undefined,
+      onclick: () => {
+        if (i === 0) tool.mode = 'erase';
+        else { tool.mode = 'paint'; tool.layer = i; }
+        render();
+      },
+    }, thumb(t), h('span.gp-k', {}, kinds[i]), h('span.gp-tex', {}, typeof t === 'string' ? short(t) : ''));
+    if (typeof t !== 'string') void t.then((x) => { tile.title = x; tile.querySelector('.gp-tex')!.textContent = short(x); });
+    tile.dataset.layer = String(i);
+    return tile;
+  });
+  rows.push(def
+    ? h('div.gp-sh', {}, h('h3', {}, 'Layer'), h('span', {}, tool.mode === 'erase' ? 'Erase paints the base back' : 'click a tile to paint with it'))
+    : h('div.gp-sh', {}, h('h3', {}, 'Textures')));
+  if (!def) rows.push(h('div.hint', {}, 'Paint shows the second, Erase brings back the first.'));
+  rows.push(h('div.gp-tiles', {}, ...tiles));
+  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')), radiusSlider(tool), strengthSlider(tool), edgeSlider(tool));
 
   const patches = selectedPatches(editor);
-  const floors = [...editor.selection.solids].filter((s) => !s.entity && !s.isDisplacement);
-  if (floors.length) {
-    rows.push(h('button.gp-wide', {
-      title: 'Replace the selected floor brushes with displacement terrain in this blend',
-      onclick: () => { const n = makeTerrain(editor, floors, tool.set); render(); toast(editor.container, `Made ${n} terrain patches`); },
-    }, `Turn ${floors.length} selected floor${floors.length > 1 ? 's' : ''} into terrain`));
-  } else if (patches.length && def) {
-    rows.push(...noiseRows(editor, tool, patches.length, def.layers.map((l) => l.texture)));
-  } else {
-    rows.push(h('div.gp-note', {}, def ? 'Select terrain patches to noise-fill them. A selected floor brush shows ' : 'A selected floor brush shows ',
-      h('b', {}, 'Turn into terrain'), ' here instead.'));
-  }
+  const floors = [...editor.selection.solids].some((s) => !s.entity && !s.isDisplacement);
+  if (!floors && patches.length && def) rows.push(...noiseRows(editor, tool, patches.length, def.layers.map((l) => l.texture)));
   return rows;
 }
 

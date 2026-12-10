@@ -59,7 +59,8 @@ await withEditor(async (d, page) => {
   // ---- New blend → Save writes the VMT ----
   await d.eval(async () => (await import('/src/ui/toolbar.ts')).setToolButtons(window.__editor.editor, 'ground'));
   await settle();
-  // The Ground panel's blend card opens the blender; + New blend is in its library.
+  // The Paint tab's blend card opens the blender; + New blend is in its library.
+  await page.click('.tool-options .gp-tabs button[data-tab="paint"]');
   await page.click('.tool-options .gp-change');
   await page.waitForSelector(`${blend} .bl-new`);
   await page.click(`${blend} .bl-new`);

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+- Added ramps to the Ground tool: drag from one point to another
+- Added flattening ground to a height you type or pick
+- Added colours that show where units can walk while shaping ground, and contour lines
+- Added a checklist warning for ground dug below the sky floor, with a button that fixes it
+
+### Changed
+- Raise, Lower, Smooth and Flatten now work for as long as you hold the mouse button, at a speed you set
+- The Ground tool now has Shape and Paint tabs, a soft or hard edge, and shows height and slope under the cursor
+- In the Ground tool, Ctrl does the opposite, Shift smooths and Shift + mouse wheel changes the radius
+- Shaping ground is much faster on big maps
+
+### Fixed
+- Fixed holes tearing open when raising tall hills
+
 ## 0.3.0 - 2026-12-08
 
 ### Added

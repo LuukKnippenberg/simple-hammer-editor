@@ -4,6 +4,7 @@ import type { MapSolid, MapSide, VmfDocument } from '../vmf/map.ts';
 import { buildBrushFaces, texelUV } from '../geom/brush.ts';
 import { buildDisplacement } from '../geom/displacement.ts';
 import type { MaterialLibrary, MaterialKind } from './materials.ts';
+import { terrainOverlayMaterial, type TerrainView } from './terrainOverlay.ts';
 
 /** Invisible in game and not solid, but casts lightmap shadows (batch keys are normalized material names). */
 const BLOCKLIGHT = 'tools/toolsblocklight';
@@ -11,6 +12,16 @@ const BLOCKLIGHT = 'tools/toolsblocklight';
 BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 Mesh.prototype.raycast = acceleratedRaycast;
+
+/**
+ * Terrain is batched per square of this size (besides per material): a brush stroke then rebuilds the batches under
+ * it, not all the ground of the map.
+ */
+const TERRAIN_CELL = 2048;
+/** A batch key is the material, and for terrain the square it lies in. */
+const CELL_MARK = '@';
+const materialOf = (batch: string) => batch.split(CELL_MARK, 1)[0];
+const isTerrain = (batch: string) => batch.includes(CELL_MARK);
 
 /** Triangles of one brush that share a material. */
 interface Chunk {
@@ -34,6 +45,8 @@ interface SolidGeom {
 
 interface Batch {
   mesh: Mesh;
+  /** Terrain: draws the walking colours and contour lines over the mesh, on the same geometry. */
+  overlay?: Mesh;
   kind: MaterialKind;
   triSolid: MapSolid[];
   triSide: Uint16Array;
@@ -73,8 +86,8 @@ export function buildSolidChunks(solid: MapSolid): SolidGeom {
   const bounds = new Box3();
   const edges: number[] = [];
   const isDisp = solid.isDisplacement;
-  const get = (m: string) => {
-    const k = m.toLowerCase();
+  const get = (m: string, cell = '') => {
+    const k = m.toLowerCase() + cell;
     let b = builders.get(k);
     if (!b) builders.set(k, (b = new ChunkBuilder()));
     return b;
@@ -86,7 +99,8 @@ export function buildSolidChunks(solid: MapSolid): SolidGeom {
     const disp = face.side.dispinfo;
     // A brush with a displacement only renders its displacement faces.
     if (isDisp && !disp) continue;
-    const b = get(face.side.material);
+    const square = (v: number) => Math.floor(v / face.verts.length / TERRAIN_CELL);
+    const b = get(face.side.material, disp ? `${CELL_MARK}${square(face.verts.reduce((n, v) => n + v.x, 0))},${square(face.verts.reduce((n, v) => n + v.y, 0))}` : '');
     if (disp) {
       const grid = buildDisplacement(face, disp);
       if (!grid) continue;
@@ -162,6 +176,28 @@ export class WorldRenderer {
   /** Goes up whenever a brush or what is shown changes (the quad view's wireframe rebuilds on it). */
   revision = 0;
   private shadows = false;
+  private overlayMaterial = terrainOverlayMaterial();
+  private terrainView: TerrainView = { walk: false, contours: false };
+
+  /** Shows or hides the walking colours and the contour lines on terrain. */
+  setTerrainView(view: TerrainView): void {
+    if (view.walk === this.terrainView.walk && view.contours === this.terrainView.contours) return;
+    this.terrainView = { ...view };
+    this.overlayMaterial.uniforms.walk.value = view.walk ? 1 : 0;
+    this.overlayMaterial.uniforms.contours.value = view.contours ? 1 : 0;
+    for (const [k, b] of this.batches) this.syncOverlay(k, b);
+  }
+
+  private syncOverlay(key: string, b: Batch): void {
+    const on = isTerrain(key) && b.mesh.visible && (this.terrainView.walk || this.terrainView.contours);
+    if (on && !b.overlay) {
+      b.overlay = new Mesh(b.mesh.geometry, this.overlayMaterial);
+      b.overlay.matrixAutoUpdate = false;
+      b.overlay.renderOrder = 1;
+      this.group.add(b.overlay);
+    }
+    if (b.overlay) b.overlay.visible = on;
+  }
 
   setShadows(on: boolean): void {
     this.shadows = on;
@@ -222,6 +258,7 @@ export class WorldRenderer {
     const old = this.batches.get(key);
     if (old) {
       this.group.remove(old.mesh);
+      if (old.overlay) this.group.remove(old.overlay);
       old.mesh.geometry.disposeBoundsTree();
       old.mesh.geometry.dispose();
       this.batches.delete(key);
@@ -253,7 +290,7 @@ export class WorldRenderer {
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     // The BVH is built lazily on the first raycast, so drags that rebuild batches every frame stay cheap.
-    const info = this.materials.get(key);
+    const info = this.materials.get(materialOf(key));
     const mesh = new Mesh(geo, info.material);
     mesh.name = key;
     mesh.matrixAutoUpdate = false;
@@ -267,11 +304,12 @@ export class WorldRenderer {
   applyVisibility(): void {
     this.revision++;
     for (const [k, b] of this.batches) {
-      const info = this.materials.get(k);
+      const info = this.materials.get(materialOf(k));
       b.kind = info.kind;
       if (b.mesh.material !== info.material) b.mesh.material = info.material;
       b.mesh.visible = this.visibleKinds[b.kind];
       this.shadowFlags(b.mesh, b.kind);
+      this.syncOverlay(k, b);
     }
   }
 
@@ -286,7 +324,7 @@ export class WorldRenderer {
     const out: [MapSolid, Box3][] = [];
     for (const [s, g] of this.geoms) {
       for (const k of g.chunks.keys()) {
-        if (this.visibleKinds[this.materials.get(k).kind]) { out.push([s, g.bounds]); break; }
+        if (this.visibleKinds[this.materials.get(materialOf(k)).kind]) { out.push([s, g.bounds]); break; }
       }
     }
     return out;
@@ -297,7 +335,7 @@ export class WorldRenderer {
     const out: [MapSolid, Float32Array][] = [];
     for (const [s, g] of this.geoms) {
       for (const k of g.chunks.keys()) {
-        if (this.visibleKinds[this.materials.get(k).kind]) { out.push([s, g.edges]); break; }
+        if (this.visibleKinds[this.materials.get(materialOf(k)).kind]) { out.push([s, g.edges]); break; }
       }
     }
     return out;
@@ -312,10 +350,12 @@ export class WorldRenderer {
     return this.geoms.get(s)?.bounds ?? null;
   }
 
-  /** Nearest brush hit. Generator handles only count with `handles` (the Select tool); other tools reach what's inside. */
-  /** The nearest brush the ray hits; `skip` passes through some brushes (a dragged pin's own stairs). */
-  raycast(ray: Raycaster, opts: { handles?: boolean; skip?: (solid: MapSolid) => boolean } = {}): BrushHit | null {
-    const meshes = [...this.batches.values()].filter((b) => b.mesh.visible && (opts.handles || b.kind !== 'handle')
+  /**
+   * The nearest brush the ray hits. Generator handles only count with `handles` (the Select tool); other tools reach
+   * what's inside. `skip` passes through some brushes (a dragged pin's own stairs), `terrain` through all but terrain.
+   */
+  raycast(ray: Raycaster, opts: { handles?: boolean; terrain?: boolean; skip?: (solid: MapSolid) => boolean } = {}): BrushHit | null {
+    const meshes = [...this.batches.values()].filter((b) => b.mesh.visible && (opts.handles || b.kind !== 'handle') && (!opts.terrain || isTerrain(b.mesh.name))
       && (b.mesh.name !== BLOCKLIGHT || this.visibleKinds.tool)).map((b) => b.mesh);
     for (const m of meshes) if (!m.geometry.boundsTree) m.geometry.computeBoundsTree();
     ray.firstHitOnly = !opts.skip;
