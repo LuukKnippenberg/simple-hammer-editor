@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-10
+
 ### Added
 - Added hills and craters to the Ground tool: round, plateau, bluff or rough, dragged out to the size you want
 - Added height levels: paint ground a whole level up or down, with cliffs that units can't climb
