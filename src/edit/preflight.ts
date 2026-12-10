@@ -10,6 +10,7 @@ import { SETTING_GROUPS, groupState } from '../lw/mapSettings.ts';
 import { WAVE_TYPES } from '../lw/mapTemplates.ts';
 import { cameraSpawnFor } from '../lw/kits.ts';
 import { checkMission, missionEnds } from '../lw/missionCheck.ts';
+import { groundBelowSky, lowerSkyFloor } from './skyFloor.ts';
 
 export interface Check {
   id: string;
@@ -301,7 +302,7 @@ export function modeChecks(editor: Editor, mode: MapMode): Check[] {
   const [shell, sun, boundary] = env;
   switch (mode) {
     case 'annihilation':
-      return [annihilationStarts(editor, content), resourcesCheck(editor), shell, sun, nameCheck(editor, mode), boundary];
+      return [annihilationStarts(editor, content), resourcesCheck(editor), shell, sun, nameCheck(editor, mode), boundary, ...env.slice(3)];
     case 'overrun':
       return [overrunStarts(editor, content), waveSpawns(editor), overrunManager(editor, content), ...env];
     case 'mission':
@@ -311,11 +312,23 @@ export function modeChecks(editor: Editor, mode: MapMode): Check[] {
   }
 }
 
-/** Sky shell, sun and boundary: every mode needs them. */
+/** Ground dug into the sky floor; null while there is none (the list only shows it then). */
+function groundDepthCheck(editor: Editor): Check | null {
+  const low = groundBelowSky(editor.doc);
+  if (!low) return null;
+  return {
+    id: 'depth', label: 'Ground below the sky floor', severity: 'warning', ok: false,
+    detail: `The ground goes down to ${Math.round(low.z)}, but the sky floor is at ${Math.round(low.floor)}: units can't walk there.`,
+    fixLabel: 'Lower the sky floor', fix: () => lowerSkyFloor(editor),
+  };
+}
+
+/** Sky shell, sun and boundary, which every mode needs, and ground dug too deep. */
 function environmentChecks(editor: Editor): Check[] {
   const base = new Map(runChecks(editor).map((c) => [c.id, c]));
   const empty = !base.get('content')!.ok;
   const shell = base.get('shell')!, sun = base.get('sun')!, boundary = base.get('boundary')!;
+  const depth = groundDepthCheck(editor);
   return [
     { ...shell, label: 'Sky shell', detail: shell.ok ? 'Sealed: world sky brushes enclose the map.' : empty ? 'Nothing to enclose yet: draw a floor with the Block tool first.' : shell.detail },
     { ...sun, label: 'Sun light', detail: sun.detail === 'Present.' ? 'light_environment present.' : sun.detail },
@@ -324,6 +337,7 @@ function environmentChecks(editor: Editor): Check[] {
       ...boundary, label: 'Map boundary', severity: 'error',
       detail: boundary.ok ? 'Present: it limits the camera and gives fog of war its height data.' : 'Missing: the camera has no limits and fog of war no height data.',
     },
+    ...(depth ? [depth] : []),
   ];
 }
 

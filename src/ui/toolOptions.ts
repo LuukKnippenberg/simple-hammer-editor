@@ -8,7 +8,7 @@ import { soundBrowser } from './soundBrowser.ts';
 import { SOUND_PRESETS } from '../lw/soundPresets.ts';
 import { cinemaToolOptions } from './cinemaPanel.ts';
 import { materialThumbnail } from '../assets/thumbnails.ts';
-import { groundHint, groundRows } from './groundPanel.ts';
+import { groundFrame, groundHint, groundRows } from './groundPanel.ts';
 import { h } from './dom.ts';
 import { getPref, setPref } from './prefs.ts';
 import { selectModeRows } from './partPanel.ts';
@@ -149,6 +149,7 @@ export function mountToolOptions(editor: Editor, viewport: HTMLElement, browse: 
     box.classList.toggle('folded', folded);
     box.replaceChildren(...rows);
   };
-  for (const ev of ['toolchange', 'material', 'entityclass', 'kit', 'decal', 'roadstyle', 'selection']) editor.on(ev, render);
+  for (const ev of ['toolchange', 'material', 'entityclass', 'kit', 'decal', 'roadstyle', 'selection', 'ground']) editor.on(ev, render);
+  editor.on('frame', groundFrame);
   render();
 }

@@ -114,7 +114,7 @@ The tool rail on the left; see the README for the keys.
 | Entity | Click to place the class chosen in the Entities panel. Classes, keys, choices and editor models come from the game's FGD. A control point gets its `trigger_capture_area`. |
 | Lambda Wars kit | Click to place the kit chosen in the Mission panel (see [mission.md](mission.md)). |
 | Decal | *Decal* places an `infodecal` sized from its material. *Overlay* places an `info_overlay` with a size and rotation, clipped to the clicked face and the coplanar faces it covers. |
-| Ground | Paint and sculpt displacement terrain (below). |
+| Ground | Shape and paint displacement terrain (below). |
 | Sound | Soundscape zones and local sounds (see [audio.md](audio.md)). |
 | Cinema | Paths, particles and screens (see [cinematics.md](cinematics.md)). |
 
@@ -132,12 +132,21 @@ The tool rail on the left; see the README for the keys.
 
 The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src/ui/groundPanel.ts`):
 
-- **Texture** modes: **Paint** brings in the selected layer (or the second texture of a two-texture set), **Erase**
+- The **Paint** tab: **Paint** brings in the selected layer (or the second texture of a two-texture set), **Erase**
   the base (or the first). The panel shows the blend's layers as texture tiles: a layer tile paints it, the Base tile
   switches to Erase. Painting with another blend switches the touched patches.
-- **Shape** modes: **Raise**, **Lower**, **Smooth** and **Flatten** (to the height where the stroke started), with
-  radius and strength. One undo step per stroke. Vertices are found by world position, so the shared edges of
-  neighbouring patches always move together. With terrain selected, only those patches change.
+- The **Shape** tab: **Raise**, **Lower**, **Smooth** and **Flatten** work for as long as you hold the button, dragged
+  or still. **Ctrl** turns Raise and Lower (or Paint and Erase) round, **Shift** smooths, **Shift+wheel** sets the
+  radius. *Edge* is how softly the brush ends: the inner ring marks where it works at half strength. One undo step per
+  drag. With terrain selected, only those patches change.
+- **Flatten** levels the ground to the height where the drag starts, or to a typed height; *Pick* takes it from the
+  ground. **Ramp** is dragged from one end to the other and shows its slope and who can walk it; Esc cancels.
+- **Show where units can walk** colours slopes while shaping: green up to 36° (every unit), yellow up to 45° (small
+  units only), red above (nobody). *Contour lines* draws a line every 32 units of height, for the top view.
+- Vertices are found by where they are seen from above, however high, so the shared edges of neighbouring patches
+  always move together.
+- Ground dug below the sky shell's floor compiles, but units can't walk there. The map checklist (F4) warns of it and
+  can lower the floor (`src/edit/skyFloor.ts`).
 - The blend card shows the material in use; **Change…** opens the material blender on it, and its **Paint with it**
   comes back with the chosen blend and layer. The game's two-texture sets (grass to dirt, grass to mud, gravel to
   dirt, rubble to dirt, cobble to dirt, dirt to concrete debris, rock to sand, snow to trodden snow) are a pick-only
