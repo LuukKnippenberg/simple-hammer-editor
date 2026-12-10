@@ -1,9 +1,11 @@
 import type { Editor } from '../editor.ts';
-import { RADIUS_MAX, RADIUS_MIN, isPainting, makeTerrain, type GroundTool } from '../edit/groundTool.ts';
+import { HILL_HEIGHT_MAX, HILL_RADIUS_MAX, HILL_RADIUS_MIN, RADIUS_MAX, RADIUS_MIN, isPainting, makeTerrain, type GroundTool } from '../edit/groundTool.ts';
 import { GROUND_SETS, WALK_ALL, WALK_MAX, walkLabel, type GroundMode } from '../edit/terrain.ts';
+import { CLIFF_SETS, isCliff } from '../edit/cliffs.ts';
+import type { HillShape, LevelMode } from '../edit/landforms.ts';
 import { BLEND_FOLDER } from '../edit/multiblend.ts';
 import { loadVmt } from '../assets/vmt.ts';
-import { textureThumbnail } from '../assets/thumbnails.ts';
+import { materialThumbnail, textureThumbnail } from '../assets/thumbnails.ts';
 import { openBlender } from './blender.ts';
 import { h, toast } from './dom.ts';
 import { getPref, setPref } from './prefs.ts';
@@ -17,9 +19,26 @@ const HINTS: Record<GroundMode, string> = {
   smooth: 'Hold or drag to even out bumps.',
   flatten: 'Hold or drag to level the ground.',
   ramp: 'Drag from one end of the ramp to the other.',
+  hill: 'Click to place it, or drag out its size, move up or down for the height, and click.',
+  level: 'Drag to move the ground a whole level. The edges become cliffs.',
 };
 const TEXTURE_MODES: [GroundMode, string][] = [['paint', 'Paint'], ['erase', 'Erase']];
-const SHAPE_MODES: [GroundMode, string][] = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp']];
+const SHAPE_MODES: [GroundMode, string][] = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten']];
+const FORM_MODES: [GroundMode, string][] = [['hill', 'Hill'], ['level', 'Levels'], ['ramp', 'Ramp']];
+const HILL_SHAPES: [HillShape, string, string][] = [
+  ['round', 'Round', 'A smooth hill'], ['plateau', 'Plateau', 'Flat on top, to build on'],
+  ['bluff', 'Bluff', 'Flat on top, with a gentle side in the direction you drag and steep sides elsewhere'], ['rough', 'Rough', 'An uneven hill, different every time'],
+];
+const LEVEL_MODES: [LevelMode, string, string][] = [
+  ['up', 'Up', 'One level above the ground where the drag starts'], ['same', 'Along', 'The same level as the ground where the drag starts'],
+  ['down', 'Down', 'One level below the ground where the drag starts'],
+];
+/** How high a level can be: from 96 on, its cliffs are too steep for everyone, and from 128 on they hide what's on top. */
+const LEVEL_STEPS = [96, 128, 192, 256];
+const KEYS: Partial<Record<GroundMode, string>> = {
+  ramp: 'Shift + wheel: width · Esc: cancel', hill: 'Shift + wheel: width · Esc: cancel',
+  level: 'Ctrl: down instead of up · Shift + wheel: radius · Ramp: a way up',
+};
 /** The shape mode the Shape tab goes back to. */
 let lastShape: GroundMode = 'raise';
 
@@ -27,7 +46,7 @@ const short = (path: string) => path.split('/').pop() ?? path;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 'es'}`;
 
 /** Selected displacement patches: what the brush and the noise fill are limited to. */
-const selectedPatches = (editor: Editor) => [...editor.selection.solids].filter((s) => s.isDisplacement);
+const selectedPatches = (editor: Editor) => [...editor.selection.solids].filter((s) => s.isDisplacement && !isCliff(s));
 
 /** The Ground tool's hint line: what a drag does in this mode, and that a selection limits it. */
 export function groundHint(editor: Editor): string {
@@ -83,6 +102,15 @@ function modeButtons(tool: GroundTool, modes: [GroundMode, string][], render: ()
   }));
 }
 
+/** A row of buttons of which one is chosen. */
+function choice<T extends string | number>(options: [T, string, string][], value: T, set: (v: T) => void): HTMLElement {
+  return h('div.seg.gp-choice', {}, ...options.map(([v, label, title]) => {
+    const b = h(v === value ? 'button.active' : 'button', { title, 'aria-pressed': String(v === value), onclick: () => set(v) }, label);
+    b.dataset.value = String(v);
+    return b;
+  }));
+}
+
 /** The Ground tool's options: a Shape and a Paint tab, and Turn into terrain for a selected floor. */
 export function groundRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
   restore(tool);
@@ -105,7 +133,7 @@ export function groundRows(editor: Editor, tool: GroundTool, render: () => void)
   };
   const rows = [
     h('div.gp-tabs', { role: 'tablist' }, tab('shape', 'Shape'), tab('paint', 'Paint')),
-    ...(painting ? paintRows(editor, tool, render) : shapeRows(tool, render)),
+    ...(painting ? paintRows(editor, tool, render) : shapeRows(editor, tool, render)),
   ];
   const floors = [...editor.selection.solids].filter((s) => !s.entity && !s.isDisplacement);
   if (floors.length) {
@@ -129,11 +157,14 @@ function restore(tool: GroundTool): void {
   if (getPref('groundTab') === 'paint') tool.mode = 'paint';
   tool.showWalk = getPref('groundWalk') ?? tool.showWalk;
   tool.showContours = getPref('groundContours') ?? tool.showContours;
+  tool.dirt = getPref('groundDirt') ?? tool.dirt;
+  const rock = getPref('groundRock');
+  if (rock !== undefined) tool.rock = CLIFF_SETS.find((c) => c.material === rock)?.material ?? null;
 }
 
 /** The Shape tab: modes, brush, the height to flatten to, and what is shown on the ground. */
-function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
-  const rows: HTMLElement[] = [modeButtons(tool, SHAPE_MODES, render)];
+function shapeRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
+  const rows: HTMLElement[] = [modeButtons(tool, SHAPE_MODES, render), modeButtons(tool, FORM_MODES, render)];
   if (tool.mode === 'flatten') {
     const height = h('input', { type: 'number', step: '8', value: tool.flattenTo === null ? '' : String(tool.flattenTo), placeholder: 'where I start', 'aria-label': 'Height to flatten to', title: 'Empty: the height where the drag starts' }) as HTMLInputElement;
     height.addEventListener('change', () => {
@@ -145,18 +176,30 @@ function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
     const clear = h('button', { title: 'Back to the height where the drag starts', disabled: tool.flattenTo === null, onclick: () => { tool.flattenTo = null; render(); } }, '✕');
     rows.push(h('div.row.gp-height', {}, h('label', {}, 'Height'), height, pick, clear));
   }
-  rows.push(tool.mode === 'ramp'
-    ? slider({ label: 'Width', min: RADIUS_MIN * 2, max: RADIUS_MAX, step: 32, value: tool.radius * 2, fmt: String, set: (v) => (tool.radius = v / 2) })
-    : radiusSlider(tool));
-  if (tool.mode === 'raise' || tool.mode === 'lower') rows.push(slider({ label: 'Speed', min: 16, max: 512, step: 16, value: tool.speed, fmt: (v) => `${v} /s`, set: (v) => (tool.speed = v), title: 'Units a second while you hold the button' }));
-  else if (tool.mode !== 'ramp') rows.push(strengthSlider(tool));
-  rows.push(edgeSlider(tool));
+  if (tool.mode === 'hill') {
+    rows.push(choice(HILL_SHAPES, tool.hillShape, (v) => { tool.hillShape = v; render(); }),
+      slider({ label: 'Width', min: HILL_RADIUS_MIN * 2, max: HILL_RADIUS_MAX * 2, step: 32, value: tool.hillRadius * 2, fmt: String, set: (v) => (tool.hillRadius = v / 2), title: 'Shift + mouse wheel changes it too' }),
+      slider({ label: 'Height', min: -HILL_HEIGHT_MAX, max: HILL_HEIGHT_MAX, step: 8, value: tool.hillHeight, fmt: String, set: (v) => (tool.hillHeight = v), title: 'Below zero it is a crater' }));
+  } else if (tool.mode === 'level') {
+    rows.push(choice(LEVEL_MODES, tool.levelMode, (v) => { tool.levelMode = v; render(); }),
+      h('div.row.gp-steps', {}, h('label', {}, 'Level'), choice(LEVEL_STEPS.map((n) => [n, String(n), `${n} units high`]), tool.levelStep, (v) => { tool.levelStep = v; render(); })),
+      radiusSlider(tool), ...cliffRows(editor, tool, render));
+  } else if (tool.mode === 'ramp') {
+    rows.push(slider({ label: 'Width', min: RADIUS_MIN * 2, max: RADIUS_MAX, step: 32, value: tool.radius * 2, fmt: String, set: (v) => (tool.radius = v / 2) }), edgeSlider(tool));
+  } else {
+    rows.push(radiusSlider(tool),
+      tool.mode === 'raise' || tool.mode === 'lower'
+        ? slider({ label: 'Speed', min: 16, max: 512, step: 16, value: tool.speed, fmt: (v) => `${v} /s`, set: (v) => (tool.speed = v), title: 'Units a second while you hold the button' })
+        : strengthSlider(tool),
+      edgeSlider(tool));
+  }
   const check = (label: string, on: boolean, title: string, set: (v: boolean) => void) => {
     const box = h('input', { type: 'checkbox', checked: on }) as HTMLInputElement;
     box.addEventListener('change', () => { set(box.checked); box.blur(); render(); });
     return h('label.check', { title }, box, ` ${label}`);
   };
   rows.push(h('div.gp-checks', {},
+    ...(tool.mode === 'hill' || tool.mode === 'level' ? [check('Dirt on steep sides', tool.dirt, 'Paints them with the second texture of the ground\'s own blend', (v) => { tool.dirt = v; setPref('groundDirt', v); })] : []),
     check('Show where units can walk', tool.showWalk, 'Colours the slopes while you shape', (v) => { tool.showWalk = v; setPref('groundWalk', v); }),
     ...(tool.showWalk ? [h('div.gp-key', {},
       h('span.all', {}, `to ${WALK_ALL}° everyone`), h('span.small', {}, `to ${WALK_MAX}° small units`), h('span.none', {}, 'steeper: nobody'))] : []),
@@ -170,8 +213,33 @@ function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
   };
   watchUnder = show;
   under.textContent = 'Point at the ground to see its height';
-  rows.push(under, h('div.hint.gp-keys', {}, tool.mode === 'ramp' ? 'Shift + wheel: width · Esc: cancel' : 'Ctrl: opposite · Shift: smooth · Shift + wheel: radius'));
+  rows.push(under, h('div.hint.gp-keys', {}, KEYS[tool.mode] ?? 'Ctrl: opposite · Shift: smooth · Shift + wheel: radius'));
   return rows;
+}
+
+/** The rock on the cliffs of levels, and all cliffs at once. */
+function cliffRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
+  const pick = (rock: string | null) => { tool.rock = rock; setPref('groundRock', rock ?? ''); render(); };
+  const tile = (rock: string | null, label: string, title: string) => {
+    const img = h('img', { alt: '' }) as HTMLImageElement;
+    if (rock) void materialThumbnail(rock, 128).then((u) => (u ? (img.src = u) : img.classList.add('missing')));
+    const b = h(`button.gp-rock${tool.rock === rock ? '.on' : ''}` as 'button', { title, 'aria-pressed': String(tool.rock === rock), onclick: () => pick(rock) }, rock ? img : h('span.gp-bare', {}), label);
+    b.dataset.rock = rock ?? '';
+    return b;
+  };
+  const rock = CLIFF_SETS.find((c) => c.material === tool.rock);
+  return [
+    h('div.gp-sh', {}, h('h3', {}, 'Cliffs'), h('span', {}, rock ? 'get rock faces' : 'stay bare ground')),
+    h('div.gp-rocks', {}, tile(null, 'None', 'Only the ground itself'), ...CLIFF_SETS.map((c) => tile(c.material, c.label, c.title))),
+    h('button.gp-wide.gp-allrock', {
+      title: rock ? 'Gives every cliff on the map these rock faces (one undo step)' : 'Takes the rock faces off every cliff on the map (one undo step)',
+      onclick: () => {
+        const had = editor.doc.worldEntity.solids.some(isCliff);
+        const n = tool.rockEverywhere();
+        toast(editor.container, !rock ? (had ? 'Removed all rock faces · one undo step' : 'There are no rock faces') : n ? 'Rock faces on all cliffs · one undo step' : 'No cliffs found: paint a level first');
+      },
+    }, rock ? 'Use on all cliffs' : 'Remove all rock faces'),
+  ];
 }
 
 /** Refreshes the line with the height under the cursor; called every frame. */
@@ -226,7 +294,14 @@ function paintRows(editor: Editor, tool: GroundTool, render: () => void): HTMLEl
     : h('div.gp-sh', {}, h('h3', {}, 'Textures')));
   if (!def) rows.push(h('div.hint', {}, 'Paint shows the second, Erase brings back the first.'));
   rows.push(h('div.gp-tiles', {}, ...tiles));
-  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')), radiusSlider(tool), strengthSlider(tool), edgeSlider(tool));
+  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')), radiusSlider(tool), strengthSlider(tool), edgeSlider(tool),
+    h('button.gp-wide', {
+      title: 'Paints slopes too steep to walk with the second texture of the ground\'s own blend (one undo step)',
+      onclick: () => {
+        const n = tool.paintSteepSlopes();
+        toast(editor.container, n ? `Painted the steep slopes of ${plural(n, 'patch')} · one undo step` : 'No steep slopes left to paint');
+      },
+    }, selectedPatches(editor).length ? 'Dirt on the selection\'s steep slopes' : 'Dirt on all steep slopes'));
 
   const patches = selectedPatches(editor);
   const floors = [...editor.selection.solids].some((s) => !s.entity && !s.isDisplacement);

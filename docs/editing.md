@@ -141,12 +141,32 @@ The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src
   drag. With terrain selected, only those patches change.
 - **Flatten** levels the ground to the height where the drag starts, or to a typed height; *Pick* takes it from the
   ground. **Ramp** is dragged from one end to the other and shows its slope and who can walk it; Esc cancels.
+- **Hill** places a round, plateau, bluff or rough hill (`src/edit/landforms.ts`). A click places one of the size and
+  height in the panel; a drag sets the size, then moving the mouse up or down sets the height (down digs a crater) and
+  a click places it. Enter places it too, Esc cancels.
+- **Levels** paints the ground one level (96, 128, 192 or 256 units) *Up* or *Down*, or *Along* at the height where the
+  drag starts. The edges are cliffs too steep for every unit; a Ramp makes the way up, at least 256 long per level.
+  Where a map's terrain points lie more than 64 apart, the cliffs are less steep.
+- **Cliffs** (with Levels) gives the cliffs you paint **rock faces**, made the way the forest maps make theirs: walls of
+  displacement terrain in front of the ground's own cliff, in `nature/cliff03b`, `03a`, `04a` or `01a`, whose texture
+  has grass at the top and fits once over the height (`src/edit/cliffs.ts`). They follow the cliff's edge, stop at
+  ramps, and are made again when the ground near them changes. Cliffs that touch share one rock. *Use on all cliffs*
+  gives them to the whole map (with *None* it takes them all away). They are normal brushes, marked with `she_cliff`
+  in their `editor` block, so a wall you delete comes back the next time its cliff changes.
+- *Dirt on steep sides* paints new hills and levels with the second texture of their own blend; the Paint tab's
+  *Dirt on all steep slopes* does it for the selected terrain, or all of it.
 - **Show where units can walk** colours slopes while shaping: green up to 36° (every unit), yellow up to 45° (small
   units only), red above (nobody). *Contour lines* draws a line every 32 units of height, for the top view.
 - Vertices are found by where they are seen from above, however high, so the shared edges of neighbouring patches
   always move together.
 - Ground dug below the sky shell's floor compiles, but units can't walk there. The map checklist (F4) warns of it and
-  can lower the floor (`src/edit/skyFloor.ts`).
+  can lower the floor (`src/edit/skyFloor.ts`). Hills and levels lower it by themselves.
+- The game's camera follows the floor of the map boundary, not the ground. Over ground more than 150 above it, the
+  checklist offers **camera blocks**: player clip blocks in the boundary that lift the camera
+  (`src/edit/cameraBlocks.ts`). Fit them again after changing the hills.
+- **Reachable on foot** in the checklist (Annihilation and Overrun) estimates whether units can walk from the first
+  start to every other start, requisition point, scrap pile and wave spawn (`src/edit/reach.ts`). It looks at terrain
+  and brushes, not at models, doors or NPC clip. *Show* goes to what can't be reached.
 - The blend card shows the material in use; **Change…** opens the material blender on it, and its **Paint with it**
   comes back with the chosen blend and layer. The game's two-texture sets (grass to dirt, grass to mud, gravel to
   dirt, rubble to dirt, cobble to dirt, dirt to concrete debris, rock to sand, snow to trodden snow) are a pick-only

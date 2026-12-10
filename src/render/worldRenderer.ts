@@ -1,9 +1,10 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshDepthMaterial, type Material, Vector3, Box3, Raycaster, type Intersection } from 'three';
-import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshDepthMaterial, type Material, Vector3, Box3, Ray, Raycaster, type Intersection } from 'three';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast, type MeshBVH } from 'three-mesh-bvh';
 import type { MapSolid, MapSide, VmfDocument } from '../vmf/map.ts';
 import { buildBrushFaces, texelUV } from '../geom/brush.ts';
 import { buildDisplacement } from '../geom/displacement.ts';
 import type { MaterialLibrary, MaterialKind } from './materials.ts';
+import { isRock } from '../edit/cliffs.ts';
 import { terrainOverlayMaterial, type TerrainView } from './terrainOverlay.ts';
 
 /** Invisible in game and not solid, but casts lightmap shadows (batch keys are normalized material names). */
@@ -22,6 +23,9 @@ const TERRAIN_CELL = 2048;
 const CELL_MARK = '@';
 const materialOf = (batch: string) => batch.split(CELL_MARK, 1)[0];
 const isTerrain = (batch: string) => batch.includes(CELL_MARK);
+
+/** The line straight down that `column` looks along. */
+const COLUMN = new Ray(new Vector3(), new Vector3(0, 0, -1));
 
 /** Triangles of one brush that share a material. */
 interface Chunk {
@@ -189,7 +193,8 @@ export class WorldRenderer {
   }
 
   private syncOverlay(key: string, b: Batch): void {
-    const on = isTerrain(key) && b.mesh.visible && (this.terrainView.walk || this.terrainView.contours);
+    // Rock faces keep their own look: nobody expects to walk up those.
+    const on = isTerrain(key) && !isRock(key.split(CELL_MARK)[0]) && b.mesh.visible && (this.terrainView.walk || this.terrainView.contours);
     if (on && !b.overlay) {
       b.overlay = new Mesh(b.mesh.geometry, this.overlayMaterial);
       b.overlay.matrixAutoUpdate = false;
@@ -348,6 +353,23 @@ export class WorldRenderer {
 
   solidBounds(s: MapSolid): Box3 | null {
     return this.geoms.get(s)?.bounds ?? null;
+  }
+
+  /** The solid faces a vertical line through the map meets: those looking up, and the heights of those looking down. */
+  column(x: number, y: number): { ups: { z: number; nz: number }[]; downs: number[] } {
+    const out: { ups: { z: number; nz: number }[]; downs: number[] } = { ups: [], downs: [] };
+    for (const b of this.batches.values()) {
+      const g = b.mesh.geometry, box = g.boundingBox!;
+      if ((b.kind !== 'opaque' && b.kind !== 'blend') || x < box.min.x || x > box.max.x || y < box.min.y || y > box.max.y) continue;
+      if (!g.boundsTree) g.computeBoundsTree();
+      COLUMN.origin.set(x, y, box.max.z + 1);
+      for (const h of (g.boundsTree as MeshBVH).raycast(COLUMN, DoubleSide)) {
+        // From above, a face looking down is hit from behind; its normal then still points down.
+        const nz = h.face!.normal.z;
+        if (nz > 0) out.ups.push({ z: h.point.z, nz }); else out.downs.push(h.point.z);
+      }
+    }
+    return out;
   }
 
   /**

@@ -124,7 +124,7 @@ screenshots of the game and the editor in `docs/screenshots/`.
 | Entity | 4 | place the class chosen in the Entities panel |
 | Lambda Wars kit | 5 | place the kit chosen in the Mission panel |
 | Decal | 6 | place decals and overlays |
-| Ground | 8 | hold to raise, lower, smooth or flatten terrain, drag ramps, paint textures; Ctrl: opposite, Shift: smooth, Shift+wheel: radius |
+| Ground | 8 | hold to raise, lower, smooth or flatten terrain, place hills, paint height levels with rock cliffs, drag ramps, paint textures; Ctrl: opposite, Shift: smooth, Shift+wheel: radius |
 | Sound | 0 | soundscape zones and local sounds |
 | Cinema | C | camera paths, particles and screens |
 
