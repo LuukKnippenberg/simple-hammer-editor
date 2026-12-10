@@ -47,17 +47,25 @@ export function nearestVertex(disps: Disp[], p: Vector3): Vector3 {
   return best;
 }
 
-/** Puts a hill or crater on the ground. Returns the displacements it changed. */
-export function hillTerrain(disps: Disp[], centre: Vector3, h: Hill): Disp[] {
+/** Where a hill is put, and which way its east and north point there (a mirrored hill). */
+export interface HillPlace { centre: Vector3; turn?: (dx: number, dy: number) => [number, number] }
+
+/** Puts a hill or crater on the ground, in one or more places. Returns the displacements it changed. */
+export function hillTerrain(disps: Disp[], at: Vector3 | HillPlace[], h: Hill): Disp[] {
+  const places: HillPlace[] = Array.isArray(at) ? at : [{ centre: at }];
   const changed = new Set<Disp>();
   // A flat top is flat: it goes to one height instead of following the ground below it.
   const flat = h.shape === 'plateau' || h.shape === 'bluff';
-  const top = centre.z + h.height;
   for (const d of disps) {
-    if (!d.floor || planDistance(d.bounds, centre.x, centre.y) >= h.radius) continue;
+    if (!d.floor || places.every(({ centre }) => planDistance(d.bounds, centre.x, centre.y) >= h.radius)) continue;
     for (let i = 0; i < d.size * d.size; i++) {
       const p = vertexPos(d, i);
-      const f = hillShare(h, p.x - centre.x, p.y - centre.y);
+      let f = 0, top = 0;
+      for (const { centre, turn } of places) {
+        const dx = p.x - centre.x, dy = p.y - centre.y;
+        const share = turn ? hillShare(h, ...turn(dx, dy)) : hillShare(h, dx, dy);
+        if (share > f) { f = share; top = centre.z + h.height; }
+      }
       if (f <= 0) continue;
       let dz = flat ? (top - p.z) * f : h.height * f;
       // On a hillside, a plateau doesn't cut into the ground above it (or a crater fill what's below).

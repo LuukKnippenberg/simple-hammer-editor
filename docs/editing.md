@@ -157,6 +157,18 @@ The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src
   *Dirt on all steep slopes* does it for the selected terrain, or all of it.
 - **Show where units can walk** colours slopes while shaping: green up to 36° (every unit), yellow up to 45° (small
   units only), red above (nobody). *Contour lines* draws a line every 32 units of height, for the top view.
+- **What stands on the ground moves with it** (`src/edit/standing.ts`): props, flags, start points, scrap, units, lights,
+  decals and overlays go up and down, and stay upright. Powerlines take their cables along; fences are built again when
+  you let go. What stays: things on a brush, cameras and their paths, loose cables and what belongs to a generated
+  building or point of interest. Undo takes back both at once.
+- **Lock ground under buildings** (on at every start) keeps the ground under roads, buildings, stairs, points of interest
+  and hand-made brushes standing on it as it is; the brush fades out around them (`src/edit/footprints.ts`). The ring is
+  red there, and the panel says what locks it. Fences don't lock the ground.
+- **Fit ground** (in the Selection panel of a road, building, interior, fence or brush) cuts and fills the ground to it,
+  with banks of at most 30° (`src/edit/fitGround.ts`). Other roads and buildings keep their ground while the lock is on.
+- **Mirror** does everything the Ground tool does on the other side of the map too: *Turn* (half a turn), left and right, or
+  top and bottom (`src/edit/mirror.ts`). It copies no props, roads or buildings. The middle is that of the map boundary;
+  *Set* takes it from a click, ✕ goes back. It is off at every start.
 - Vertices are found by where they are seen from above, however high, so the shared edges of neighbouring patches
   always move together.
 - Ground dug below the sky shell's floor compiles, but units can't walk there. The map checklist (F4) warns of it and

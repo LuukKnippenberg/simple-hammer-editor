@@ -132,9 +132,9 @@ await withEditor(async (d, page) => {
     hints[m] = [await hint(), await page.locator(`${panel} .row > label`).allTextContents()];
   }
   check('Shape modes: hints and settings', hints, {
-    raise: ['Hold or drag to raise the ground.', ['Radius', 'Speed', 'Edge']], lower: ['Hold or drag to lower the ground.', ['Radius', 'Speed', 'Edge']],
-    smooth: ['Hold or drag to even out bumps.', ['Radius', 'Strength', 'Edge']], flatten: ['Hold or drag to level the ground.', ['Height', 'Radius', 'Strength', 'Edge']],
-    ramp: ['Drag from one end of the ramp to the other.', ['Width', 'Edge']],
+    raise: ['Hold or drag to raise the ground.', ['Radius', 'Speed', 'Edge', 'Mirror']], lower: ['Hold or drag to lower the ground.', ['Radius', 'Speed', 'Edge', 'Mirror']],
+    smooth: ['Hold or drag to even out bumps.', ['Radius', 'Strength', 'Edge', 'Mirror']], flatten: ['Hold or drag to level the ground.', ['Height', 'Radius', 'Strength', 'Edge', 'Mirror']],
+    ramp: ['Drag from one end of the ramp to the other.', ['Width', 'Edge', 'Mirror']],
   });
   check('no layer tiles in Shape', await page.locator(`${panel} .gp-tile`).count(), 0);
   await shot('shape-mode');

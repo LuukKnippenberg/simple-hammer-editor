@@ -4,19 +4,24 @@ import type { MapSolid } from '../vmf/map.ts';
 import type { Tool, ToolName } from './tools.ts';
 import { pickSurface } from './tools.ts';
 import {
-  GROUND_SETS, WALK_ALL, WALK_MAX, brushRadius, dab, noiseFill, planDistance, rampTerrain, readDisp, setGroundMaterial, slopeAngle, walkLabel,
-  heightSnapshot, type BrushMode, type Disp, type GroundMode,
+  GROUND_SETS, WALK_ALL, WALK_MAX, brushRadius, dab, noiseFill, rampTerrain, readDisp, setGroundMaterial, slopeAngle, walkLabel,
+  type BrushMode, type Disp, type GroundMode,
 } from './terrain.ts';
-import { hillTerrain, levelTarget, levelTerrain, nearestVertex, paintSteep, steepest, type HillShape, type LevelMode } from './landforms.ts';
+import { hillTerrain, levelTarget, levelTerrain, nearestVertex, paintSteep, steepest, type HillPlace, type HillShape, type LevelMode } from './landforms.ts';
+import { TerrainEdit } from './terrainEdit.ts';
+import { GroundLock } from './footprints.ts';
+import { Mirror, mapMiddle, type MirrorMode } from './mirror.ts';
 import { terrainPatch } from '../gen/layout.ts';
 import { solidBounds } from './brushes.ts';
-import { CLIFF_SETS, allCliffs, fitCliffs, isCliff } from './cliffs.ts';
-import { lowerSkyFloor, skyFloorUnder } from './skyFloor.ts';
+import { CLIFF_SETS, allCliffs } from './cliffs.ts';
+import { skyFloorUnder } from './skyFloor.ts';
 import type { NoiseLayer } from './multiblend.ts';
 
 const RING = 64;
 /** The ring's colour, and the ramp's by who can walk it. */
 const COLOR = 0xffd060, COLOR_ALL = 0x7fd68a, COLOR_SMALL = 0xf2c230, COLOR_NONE = 0xff5a48;
+/** What Mirror does on the other side. */
+const COLOR_COPY = 0x6fc3ff;
 /** Brushes work this often while the button is held (seconds): often enough to look smooth. */
 const TICK = 1 / 40;
 /** A single click works as long as holding the button this many seconds. */
@@ -28,84 +33,6 @@ export const HILL_RADIUS_MIN = 96, HILL_RADIUS_MAX = 2048, HILL_HEIGHT_MAX = 768
 
 export const isPainting = (m: GroundMode): m is 'paint' | 'erase' => m === 'paint' || m === 'erase';
 
-/** Terrain being changed by a drag: read patch by patch as the brush reaches them, and one undo step in the end. */
-class TerrainEdit {
-  private editor: Editor;
-  private solids: MapSolid[];
-  private read = new Map<MapSolid, { disp: Disp | null; end: () => void; restore?: () => void }>();
-  private changed = new Set<Disp>();
-
-  /** With terrain selected, only that changes (so a brush at a yard's edge doesn't reach the field next to it). */
-  constructor(editor: Editor) {
-    this.editor = editor;
-    const shown = (s: MapSolid) => s.isDisplacement && !isCliff(s) && !editor.hidden.has(s);
-    const selected = [...editor.selection.solids].filter(shown);
-    this.solids = selected.length ? selected : editor.doc.allSolids().filter(shown);
-  }
-
-  get empty(): boolean {
-    return !this.solids.length;
-  }
-
-  /** The patches within `radius` of a point, seen from above. */
-  near(p: Vector3, radius: number): Disp[] {
-    const out: Disp[] = [];
-    for (const s of this.solids) {
-      const box = this.editor.world.solidBounds(s);
-      if (!box || planDistance(box, p.x, p.y) > radius) continue;
-      let r = this.read.get(s);
-      if (!r) {
-        const disp = readDisp(s);
-        this.read.set(s, (r = { end: this.editor.history.begin('Ground', [s]), disp, restore: disp ? heightSnapshot(disp) : undefined }));
-      }
-      if (r.disp) out.push(r.disp);
-    }
-    return out;
-  }
-
-  /** All the terrain the edit may change. */
-  all(): Disp[] {
-    return this.near(new Vector3(), Infinity);
-  }
-
-  /** Records patches as changed and redraws them (`editor.changed` follows). */
-  touch(disps: Disp[]): void {
-    for (const d of disps) {
-      this.changed.add(d);
-      d.solid.version++;
-    }
-  }
-
-  /** Puts every changed patch back as it was. */
-  restore(): void {
-    for (const d of this.changed) {
-      this.read.get(d.solid)!.restore!();
-      d.solid.version++;
-    }
-    this.changed.clear();
-  }
-
-  /**
-   * Ends the edit as one undo step. With `fitSky`, ground that went below the sky floor takes the floor along. Rock
-   * faces on the changed ground are made again; with `rock`, the cliffs in an area all get them.
-   */
-  finish(label: string, opts: { fitSky?: boolean; painted?: boolean; rock?: { area: (p: Vector2) => boolean; material: string } } = {}): void {
-    if (this.changed.size) {
-      this.editor.history.group(label, () => {
-        for (const d of this.changed) {
-          d.solid.reload();
-          this.read.get(d.solid)!.end();
-        }
-        if (opts.fitSky) lowerSkyFloor(this.editor);
-        if (opts.painted) return;
-        const boxes = [...this.changed].map((d) => d.bounds);
-        fitCliffs(this.editor, opts.rock?.area ?? ((p) => boxes.some((b) => planDistance(b, p.x, p.y) < 64)), opts.rock?.material ?? null);
-      });
-    }
-    this.editor.changed();
-  }
-}
-
 interface Stroke {
   edit: TerrainEdit;
   mode: BrushMode;
@@ -115,7 +42,8 @@ interface Stroke {
   time: number;
   /** Seconds of work done. */
   spent: number;
-  level: number;
+  /** Flatten: the height here, and where it is mirrored. */
+  levels: number[];
   /** The top of the sky floor below, looked up on the first dig. */
   floor?: number;
 }
@@ -126,19 +54,25 @@ interface Stroke {
  * then pulled up (or down, into a crater), and levels are painted: the ground goes up or down a whole step, with cliffs
  * along the edge, which can get rock faces (cliffs.ts). Paint shows the second
  * texture of the ground set (with a MultiBlend set, the chosen layer), Erase brings back the first (the base);
- * painting with a different ground set switches the touched patches to it. One undo step per drag.
+ * painting with a different ground set switches the touched patches to it. What stands on the ground moves with it, and
+ * the ground under roads and buildings is locked (terrainEdit.ts, footprints.ts); with Mirror on, all of it also happens
+ * on the other side of the map. One undo step per drag.
  */
 export class GroundTool implements Tool {
   name: ToolName = 'ground';
   private editor: Editor;
   private ring: LineLoop;
   private inner: LineLoop;
+  /** With Mirror on: the ring of the copy, and where the map is mirrored. */
+  private copy: LineLoop;
+  private guide: LineSegments;
   private rampLines: LineSegments;
   private stroke: Stroke | null = null;
   private ramp: { from: Vector3; to: Vector3 } | null = null;
   /** The hill being made: dragged out (`size`), then pulled up or down (`height`). Its preview is the ground itself. */
-  private hill: { edit: TerrainEdit; centre: Vector3; stage: 'size' | 'height'; dir: number; seed: number; from: { y: number; height: number }; redraw: boolean; steps: number } | null = null;
-  private level: { edit: TerrainEdit; mode: LevelMode; target: number; last: Vector3; points: Vector3[] } | null = null;
+  private hill: { edit: TerrainEdit; centre: Vector3; places: HillPlace[]; stage: 'size' | 'height'; dir: number; seed: number; from: { y: number; height: number }; redraw: boolean; steps: number } | null = null;
+  /** `points`: where it was painted, as high as the level there. */
+  private level: { edit: TerrainEdit; mode: LevelMode; targets: number[]; last: Vector3; points: Vector3[] } | null = null;
   private hillCount = 0;
   private active = false;
   mode: GroundMode = 'raise';
@@ -164,6 +98,18 @@ export class GroundTool implements Tool {
   flattenTo: number | null = null;
   /** The next click on the ground sets the height to flatten to. */
   picking = false;
+  /** The ground under roads and buildings stays where it is. */
+  lock = true;
+  /** What is done on one side of the map also happens on the other. */
+  mirrorMode: MirrorMode = 'off';
+  /** Where the map is mirrored; null: the middle of its boundary. */
+  middle: { x: number; y: number } | null = null;
+  /** The next click on the ground sets the middle. */
+  pickingMiddle = false;
+  /** What locks the ground under the brush, in a word. */
+  locked: string | null = null;
+  private lockNow: GroundLock | null = null;
+  private middleNow: { x: number; y: number } | null = null;
   /** Colours for where units can walk, and contour lines, while shaping. */
   showWalk = true;
   showContours = false;
@@ -220,15 +166,26 @@ export class GroundTool implements Tool {
     };
     this.ring = loop(0.9);
     this.inner = loop(0.45);
+    this.copy = loop(0.9);
+    (this.copy.material as LineBasicMaterial).color.setHex(COLOR_COPY);
+    const line = new BufferGeometry();
+    line.setAttribute('position', new BufferAttribute(new Float32Array(4 * 3), 3));
+    this.guide = new LineSegments(line, new LineBasicMaterial({ color: COLOR_COPY, depthTest: false, transparent: true, opacity: 0.6 }));
+    this.guide.renderOrder = 12;
+    this.guide.frustumCulled = false;
+    this.guide.visible = false;
+    editor.scene.add(this.guide);
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(8 * 3), 3));
+    g.setAttribute('position', new BufferAttribute(new Float32Array(16 * 3), 3));
     this.rampLines = new LineSegments(g, new LineBasicMaterial({ color: COLOR_ALL, depthTest: false, transparent: true }));
     this.rampLines.renderOrder = 12;
     this.rampLines.frustumCulled = false;
     this.rampLines.visible = false;
     editor.scene.add(this.rampLines);
     editor.on('frame', () => this.tick());
-    editor.on('document', () => { this.stroke = this.ramp = this.hill = this.level = null; this.hideRings(); });
+    const changed = () => { this.lockNow = this.middleNow = null; };
+    editor.on('change', changed);
+    editor.on('document', () => { this.stroke = this.ramp = this.hill = this.level = this.middle = null; changed(); this.hideRings(); });
     // Undo (or any other command) while a hill is being made: the hill goes first.
     window.addEventListener('keydown', (e) => {
       if (!this.hill || !(e.ctrlKey || e.metaKey) || e.key === 'Control' || e.key === 'Meta') return;
@@ -250,8 +207,8 @@ export class GroundTool implements Tool {
     this.active = true;
   }
   deactivate(): void {
-    this.active = false;
-    this.picking = false;
+    this.active = this.guide.visible = false;
+    this.picking = this.pickingMiddle = false;
     this.ramp = null;
     if (this.stroke) this.end();
     if (this.level) this.endLevel();
@@ -277,17 +234,65 @@ export class GroundTool implements Tool {
       if (e.key === 'Enter') this.placeHill(); else this.cancelHill();
       return true;
     }
-    if (e.key !== 'Escape' || !(this.ramp || this.picking)) return false;
+    if (e.key !== 'Escape' || !(this.ramp || this.picking || this.pickingMiddle)) return false;
     this.ramp = null;
-    this.picking = false;
+    this.picking = this.pickingMiddle = false;
     this.rampLines.visible = false;
     this.editor.emit('ground');
     return true;
   }
 
   private hideRings(): void {
-    this.ring.visible = this.inner.visible = this.rampLines.visible = false;
-    this.under = null;
+    this.ring.visible = this.inner.visible = this.copy.visible = this.rampLines.visible = false;
+    this.under = this.locked = null;
+  }
+
+  /** Where the map is mirrored. */
+  get mirrorMiddle(): { x: number; y: number } {
+    return this.middle ?? (this.middleNow ??= mapMiddle(this.editor));
+  }
+
+  private get mirror(): Mirror | null {
+    return this.mirrorMode === 'off' ? null : new Mirror(this.mirrorMode, this.mirrorMiddle);
+  }
+
+  /** A place, and with Mirror on its mirrored one. */
+  private both(p: Vector3): Vector3[] {
+    const m = this.mirror;
+    if (!m) return [p];
+    const [x, y] = m.place(p.x, p.y);
+    return [p, new Vector3(x, y, p.z)];
+  }
+
+  /** The same, the mirrored one on its own ground. */
+  private bothOnGround(p: Vector3): Vector3[] {
+    const at = this.both(p);
+    if (at[1]) at[1].z = this.terrainAt(at[1].x, at[1].y)?.z ?? p.z;
+    return at;
+  }
+
+  private nearAll(edit: TerrainEdit, at: Vector3[], radius: number): Disp[] {
+    return at.length === 1 ? edit.near(at[0], radius) : [...new Set(at.flatMap((p) => edit.near(p, radius)))];
+  }
+
+  private get groundLock(): GroundLock | null {
+    return this.lock ? (this.lockNow ??= new GroundLock(this.editor)) : null;
+  }
+
+  /** What locks the ground a brush is on, in a word. */
+  private lockedBy(p: Vector3): string | null {
+    return isPainting(this.mode) ? null : this.groundLock?.by(p.x, p.y)?.what ?? null;
+  }
+
+  /** The line or cross the map is mirrored by. */
+  private showGuide(): void {
+    this.guide.visible = this.active && this.mirrorMode !== 'off';
+    if (!this.guide.visible) return;
+    const { x, y } = this.mirrorMiddle, z = (this.terrainAt(x, y)?.z ?? 0) + 8;
+    const [dx, dy] = this.mirrorMode === 'turn' ? [192, 192] : [this.mirrorMode === 'y' ? 16384 : 0, this.mirrorMode === 'x' ? 16384 : 0];
+    const pos = this.guide.geometry.getAttribute('position') as BufferAttribute;
+    [[x - dx, y], [x + dx, y], [x, y - dy], [x, y + dy]].forEach(([px, py], i) => pos.setXYZ(i, px, py, z));
+    pos.needsUpdate = true;
   }
 
   /** The terrain at a plan position. */
@@ -317,16 +322,22 @@ export class GroundTool implements Tool {
 
   /** The brush's rim, and inside it where it works at half strength. */
   private showRings(p: Vector3): void {
-    this.drape(this.ring, p, this.mode === 'hill' ? this.hillRadius : this.radius);
+    const radius = this.mode === 'hill' ? this.hillRadius : this.radius;
+    this.locked = this.lockedBy(p);
+    (this.ring.material as LineBasicMaterial).color.setHex(this.locked ? COLOR_NONE : COLOR);
+    this.drape(this.ring, p, radius);
+    const copy = this.both(p)[1];
+    if (copy) this.drape(this.copy, copy, radius); else this.copy.visible = false;
     if (this.mode === 'ramp' || this.mode === 'hill' || this.mode === 'level') this.inner.visible = false;
     else this.drape(this.inner, p, this.radius * (1 - this.edge * 0.46));
   }
 
   private status(): void {
     const u = this.under;
+    const locked = this.locked;
     const where = u ? ` · height ${Math.round(u.z)} · slope ${Math.round(u.slope)}°` : '';
     const what = this.mode === 'hill' ? `${this.hillHeight < 0 ? 'crater' : 'hill'}, ${this.hillRadius * 2} wide` : `${this.mode}, radius ${this.radius}`;
-    this.editor.status = `Ground: ${what}${where}`;
+    this.editor.status = `Ground: ${what}${where}${locked ? ` · locked under a ${locked}` : ''}`;
   }
 
   hoverAt(ndc: Vector2): void {
@@ -362,7 +373,13 @@ export class GroundTool implements Tool {
       this.editor.emit('ground');
       return;
     }
-    const edit = new TerrainEdit(this.editor);
+    if (this.pickingMiddle) {
+      this.middle = { x: Math.round(p.x / 16) * 16, y: Math.round(p.y / 16) * 16 };
+      this.pickingMiddle = false;
+      this.editor.emit('ground');
+      return;
+    }
+    const edit = new TerrainEdit(this.editor, { paint: isPainting(this.mode), lock: this.groundLock });
     if (edit.empty) {
       this.editor.status = 'No terrain here: turn a floor brush into terrain first (tool options).';
       return;
@@ -380,7 +397,7 @@ export class GroundTool implements Tool {
       return;
     }
     const mode = this.modeFor(e);
-    this.stroke = { edit, mode, at: p, last: p, time: performance.now(), spent: 0, level: this.flattenTo ?? p.z };
+    this.stroke = { edit, mode, at: p, last: p, time: performance.now(), spent: 0, levels: this.bothOnGround(p).map((q) => this.flattenTo ?? q.z) };
     if (isPainting(mode)) this.paint(p);
   }
 
@@ -425,17 +442,18 @@ export class GroundTool implements Tool {
     const s = this.stroke!;
     s.last = p;
     const mb = this.multiblend;
-    const disps = s.edit.near(p, this.reach(s, p));
-    const changed = dab(disps, p, { mode: s.mode, radius: this.radius, strength: this.strength, edge: this.edge, layer: mb ? this.layer : undefined });
+    const at = this.both(p);
+    const disps = this.nearAll(s.edit, at, this.reach(s, at));
+    const changed = dab(disps, at, { mode: s.mode, radius: this.radius, strength: this.strength, edge: this.edge, layer: mb ? this.layer : undefined });
     if (!changed.length) return;
     if (s.mode === 'paint') for (const d of changed) setGroundMaterial(d, this.set, mb);
     s.edit.touch(changed);
     this.editor.changed(true);
   }
 
-  /** How far the brush reaches at `p`: a patch with few vertices widens it. */
-  private reach(s: Stroke, p: Vector3): number {
-    return brushRadius(s.edit.near(p, 0), p, this.radius);
+  /** How far the brush reaches: a patch with few vertices widens it. */
+  private reach(s: Stroke, at: Vector3[]): number {
+    return Math.max(...at.map((p) => brushRadius(s.edit.near(p, 0), p, this.radius)));
   }
 
   // ---- Shaping: works for as long as the button is held ----
@@ -443,6 +461,7 @@ export class GroundTool implements Tool {
   private tick(): void {
     const painting = isPainting(this.mode);
     this.editor.world.setTerrainView({ walk: this.active && !painting && this.showWalk, contours: this.active && this.showContours });
+    this.showGuide();
     if (this.hill) {
       // Another mode was picked, or an undo changed the ground below the preview.
       if (this.mode !== 'hill' || this.editor.history.position !== this.hill.steps) this.cancelHill();
@@ -459,8 +478,8 @@ export class GroundTool implements Tool {
     this.status();
     const u = this.under;
     if (u && s.mode === 'lower') {
-      const floor = (s.floor ??= skyFloorUnder(this.editor.doc, s.at.x, s.at.y, s.level) ?? -Infinity);
-      if ( u.z <= floor + 2) this.editor.status = `Below the sky floor (${Math.round(floor)}): units can't walk there. The checklist (F4) can lower it.`;
+      const floor = (s.floor ??= skyFloorUnder(this.editor.doc, s.at.x, s.at.y, s.levels[0]) ?? -Infinity);
+      if (u.z <= floor + 2) this.editor.status = `Below the sky floor (${Math.round(floor)}): units can't walk there. The checklist (F4) can lower it.`;
     }
   }
 
@@ -471,8 +490,8 @@ export class GroundTool implements Tool {
     let any = false;
     for (let k = 1; k <= n; k++) {
       const p = s.last.clone().lerp(s.at, k / n);
-      const changed = dab(s.edit.near(p, this.reach(s, p)), p, { mode: s.mode, radius: this.radius, strength, amount: (this.speed * dt) / n, edge: this.edge, level: s.level });
-      s.edit.touch(changed);
+      const at = this.both(p), disps = this.nearAll(s.edit, at, this.reach(s, at));
+      const changed = s.edit.shape(disps, () => dab(disps, at, { mode: s.mode, radius: this.radius, strength, amount: (this.speed * dt) / n, edge: this.edge, level: s.levels }));
       any ||= changed.length > 0;
     }
     s.last = s.at;
@@ -485,15 +504,21 @@ export class GroundTool implements Tool {
     const s = this.stroke!;
     this.stroke = null;
     if (!isPainting(s.mode) && s.spent < CLICK) this.work(s, CLICK - s.spent);
-    s.edit.finish(`Ground: ${s.mode}`, { painted: isPainting(s.mode) });
+    s.edit.finish(`Ground: ${s.mode}`);
   }
 
   // ---- Hills and craters: dragged out to their size, then pulled up or down ----
 
   private startHill(edit: TerrainEdit, p: Vector3): void {
     const centre = nearestVertex(edit.near(p, 64), p).clone();
+    const m = this.mirror, places: HillPlace[] = [{ centre }];
+    if (m) {
+      const at = this.both(centre)[1];
+      at.z = nearestVertex(edit.near(at, 64), at).z;
+      places.push({ centre: at, turn: (dx, dy) => m.turn(dx, dy) });
+    }
     this.hill = {
-      edit, centre, stage: 'size', dir: 0, seed: ++this.hillCount * 7919, from: { y: 0, height: 0 }, redraw: true,
+      edit, centre, places, stage: 'size', dir: 0, seed: ++this.hillCount * 7919, from: { y: 0, height: 0 }, redraw: true,
       steps: this.editor.history.position,
     };
   }
@@ -548,10 +573,11 @@ export class GroundTool implements Tool {
   private drawHill(h = this.hill!): void {
     h.redraw = false;
     h.edit.restore();
-    const disps = h.edit.near(h.centre, this.hillRadius);
-    h.edit.touch(hillTerrain(disps, h.centre, { shape: this.hillShape, radius: this.hillRadius, height: this.hillHeight, dir: h.dir, seed: h.seed }));
+    const disps = this.nearAll(h.edit, h.places.map((p) => p.centre), this.hillRadius);
+    h.edit.shape(disps, () => hillTerrain(disps, h.places, { shape: this.hillShape, radius: this.hillRadius, height: this.hillHeight, dir: h.dir, seed: h.seed }));
     this.editor.changed(true);
     this.drape(this.ring, h.centre, this.hillRadius);
+    if (h.places[1]) this.drape(this.copy, h.places[1].centre, this.hillRadius);
     this.editor.emit('ground');
     const deg = steepest(disps, h.centre, this.hillRadius);
     const size = this.hillHeight < 0 ? `${-this.hillHeight} deep` : `${this.hillHeight} high`;
@@ -564,7 +590,8 @@ export class GroundTool implements Tool {
     h.stage = 'size';
     this.drawHill(h);
     const reach = this.hillRadius + 64;
-    if (this.dirt) h.edit.touch(paintSteep(h.edit.near(h.centre, reach), this.layer, (p) => Math.hypot(p.x - h.centre.x, p.y - h.centre.y) < reach));
+    const at = h.places.map((p) => p.centre);
+    if (this.dirt) h.edit.touch(paintSteep(this.nearAll(h.edit, at, reach), this.layer, (p) => at.some((c) => Math.hypot(p.x - c.x, p.y - c.y) < reach)));
     h.edit.finish(this.hillHeight < 0 ? 'Ground: crater' : 'Ground: hill', { fitSky: true });
     this.editor.emit('ground');
   }
@@ -584,7 +611,7 @@ export class GroundTool implements Tool {
   private startLevel(edit: TerrainEdit, p: Vector3, ctrl: boolean): void {
     const m = this.levelMode;
     const mode = ctrl && m !== 'same' ? (m === 'up' ? 'down' : 'up') : m;
-    this.level = { edit, mode, target: levelTarget(edit.near(p, 64), p, this.levelStep, mode), last: p, points: [] };
+    this.level = { edit, mode, targets: this.bothOnGround(p).map((q) => levelTarget(edit.near(q, 64), q, this.levelStep, mode)), last: p, points: [] };
     this.paintLevel(p);
   }
 
@@ -594,15 +621,19 @@ export class GroundTool implements Tool {
     let any = false;
     for (let k = 1; k <= n; k++) {
       const at = s.last.clone().lerp(p, k / n);
-      const disps = s.edit.near(at, this.radius);
-      const changed = levelTerrain(disps, at, this.radius, s.target, s.mode);
-      s.edit.touch(changed);
-      s.points.push(at);
-      any ||= changed.length > 0;
+      this.both(at).forEach((q, side) => {
+        // A mirror switched on during the drag has no level yet.
+        const target = s.targets[side];
+        if (target === undefined) return;
+        const disps = s.edit.near(q, this.radius);
+        const changed = s.edit.shape(disps, () => levelTerrain(disps, q, this.radius, target, s.mode), true);
+        s.points.push(new Vector3(q.x, q.y, target));
+        any ||= changed.length > 0;
+      });
     }
     s.last = p;
     if (any) this.editor.changed(true);
-    this.editor.status = `Level at ${Math.round(s.target)}`;
+    this.editor.status = `Level at ${Math.round(s.targets[0])}`;
   }
 
   private endLevel(): void {
@@ -612,8 +643,8 @@ export class GroundTool implements Tool {
       const reach = this.radius + 96;
       const disps = new Set(s.points.flatMap((p) => s.edit.near(p, reach)));
       // Rock has grass along its top: only its foot gets dirt.
-      const foot = (z: number) => !this.rock || (s.mode === 'up' ? z < s.target - 1 : z < s.target + 1);
-      s.edit.touch(paintSteep([...disps], this.layer, (v) => foot(v.z) && s.points.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < reach)));
+      const foot = (z: number, level: number) => !this.rock || (s.mode === 'up' ? z < level - 1 : z < level + 1);
+      s.edit.touch(paintSteep([...disps], this.layer, (v) => s.points.some((p) => foot(v.z, p.z) && Math.hypot(p.x - v.x, p.y - v.y) < reach)));
     }
     const near = this.radius + 72;
     const rock = this.rock ? { material: this.rock, area: (v: Vector2) => s.points.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < near) } : undefined;
@@ -622,10 +653,10 @@ export class GroundTool implements Tool {
 
   /** Paints the steep slopes of the selected terrain, or all of it, with the second texture. Returns how many patches changed. */
   paintSteepSlopes(): number {
-    const edit = new TerrainEdit(this.editor);
+    const edit = new TerrainEdit(this.editor, { paint: true });
     const changed = paintSteep(edit.all(), this.layer);
     edit.touch(changed);
-    if (changed.length) edit.finish('Ground: paint steep slopes', { painted: true });
+    if (changed.length) edit.finish('Ground: paint steep slopes');
     return changed.length;
   }
 
@@ -645,10 +676,14 @@ export class GroundTool implements Tool {
   private showRamp(): void {
     const { from, to } = this.ramp!;
     const { run, rise, deg } = this.rampSlope();
-    const side = new Vector3(from.y - to.y, to.x - from.x, 0).normalize().multiplyScalar(this.radius);
     const up = new Vector3(0, 0, 6);
-    const a = from.clone().add(up), b = to.clone().add(up);
-    const pts = [a, b, a.clone().add(side), b.clone().add(side), a.clone().sub(side), b.clone().sub(side), b.clone().add(side), b.clone().sub(side)];
+    const ends = this.bothOnGround(to);
+    const pts = this.bothOnGround(from).flatMap((p, k) => {
+      const a = p.clone().add(up), b = ends[k].clone().add(up);
+      const side = new Vector3(a.y - b.y, b.x - a.x, 0).normalize().multiplyScalar(this.radius);
+      return [a, b, a.clone().add(side), b.clone().add(side), a.clone().sub(side), b.clone().sub(side), b.clone().add(side), b.clone().sub(side)];
+    });
+    this.rampLines.geometry.setDrawRange(0, pts.length);
     const pos = this.rampLines.geometry.getAttribute('position') as BufferAttribute;
     pts.forEach((v, i) => pos.setXYZ(i, v.x, v.y, v.z));
     pos.needsUpdate = true;
@@ -664,11 +699,13 @@ export class GroundTool implements Tool {
     this.rampLines.visible = false;
     // A click without a drag.
     if (run < 32) return;
-    const edit = new TerrainEdit(this.editor);
+    const edit = new TerrainEdit(this.editor, { lock: this.groundLock });
     const margin = Math.max(64, this.radius * this.edge);
-    const mid = from.clone().lerp(to, 0.5);
-    const changed = rampTerrain(edit.near(mid, run / 2 + this.radius + margin), from, to, this.radius, margin);
-    edit.touch(changed);
+    const ends = this.bothOnGround(to);
+    this.bothOnGround(from).forEach((a, k) => {
+      const b = ends[k], disps = edit.near(a.clone().lerp(b, 0.5), run / 2 + this.radius + margin);
+      edit.shape(disps, () => rampTerrain(disps, a, b, this.radius, margin));
+    });
     edit.finish('Ground: ramp');
   }
 }

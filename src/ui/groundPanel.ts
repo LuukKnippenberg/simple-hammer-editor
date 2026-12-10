@@ -3,6 +3,7 @@ import { HILL_HEIGHT_MAX, HILL_RADIUS_MAX, HILL_RADIUS_MIN, RADIUS_MAX, RADIUS_M
 import { GROUND_SETS, WALK_ALL, WALK_MAX, walkLabel, type GroundMode } from '../edit/terrain.ts';
 import { CLIFF_SETS, isCliff } from '../edit/cliffs.ts';
 import type { HillShape, LevelMode } from '../edit/landforms.ts';
+import type { MirrorMode } from '../edit/mirror.ts';
 import { BLEND_FOLDER } from '../edit/multiblend.ts';
 import { loadVmt } from '../assets/vmt.ts';
 import { materialThumbnail, textureThumbnail } from '../assets/thumbnails.ts';
@@ -33,6 +34,10 @@ const LEVEL_MODES: [LevelMode, string, string][] = [
   ['up', 'Up', 'One level above the ground where the drag starts'], ['same', 'Along', 'The same level as the ground where the drag starts'],
   ['down', 'Down', 'One level below the ground where the drag starts'],
 ];
+const MIRRORS: [MirrorMode, string, string][] = [
+  ['off', 'Off', 'Only where you work'], ['turn', 'Turn', 'Also half a turn round the middle: for bases in opposite corners'],
+  ['x', '↔', 'Also on the other side, left and right'], ['y', '↕', 'Also on the other side, top and bottom'],
+];
 /** How high a level can be: from 96 on, its cliffs are too steep for everyone, and from 128 on they hide what's on top. */
 const LEVEL_STEPS = [96, 128, 192, 256];
 const KEYS: Partial<Record<GroundMode, string>> = {
@@ -53,7 +58,7 @@ export function groundHint(editor: Editor): string {
   const tool = editor.tools.tools.ground as GroundTool;
   restore(tool);
   const n = selectedPatches(editor).length;
-  return (tool.picking ? 'Click the ground at the height you want.' : HINTS[tool.mode]) + (n ? ` Only the ${n === 1 ? 'selected patch changes' : `${n} selected patches change`}.` : '');
+  return (tool.pickingMiddle ? 'Click the middle of the map.' : tool.picking ? 'Click the ground at the height you want.' : HINTS[tool.mode]) + (n ? ` Only the ${n === 1 ? 'selected patch changes' : `${n} selected patches change`}.` : '');
 }
 
 /** A two-texture set's textures: the first (Erase brings it back) and the second (Paint shows it). */
@@ -96,7 +101,7 @@ const edgeSlider = (tool: GroundTool) => slider({
 
 function modeButtons(tool: GroundTool, modes: [GroundMode, string][], render: () => void): HTMLElement {
   return h('div.seg.gp-modes', {}, ...modes.map(([m, l]) => {
-    const b = h(tool.mode === m ? 'button.active' : 'button', { onclick: () => { tool.mode = m; tool.picking = false; render(); } }, l);
+    const b = h(tool.mode === m ? 'button.active' : 'button', { onclick: () => { tool.mode = m; tool.picking = tool.pickingMiddle = false; render(); } }, l);
     b.dataset.mode = m;
     return b;
   }));
@@ -123,7 +128,7 @@ export function groundRows(editor: Editor, tool: GroundTool, render: () => void)
       onclick: () => {
         if (on) return;
         tool.mode = id === 'paint' ? 'paint' : lastShape;
-        tool.picking = false;
+        tool.picking = tool.pickingMiddle = false;
         setPref('groundTab', id);
         render();
       },
@@ -193,6 +198,7 @@ function shapeRows(editor: Editor, tool: GroundTool, render: () => void): HTMLEl
         : strengthSlider(tool),
       edgeSlider(tool));
   }
+  rows.push(...mirrorRows(tool, render));
   const check = (label: string, on: boolean, title: string, set: (v: boolean) => void) => {
     const box = h('input', { type: 'checkbox', checked: on }) as HTMLInputElement;
     box.addEventListener('change', () => { set(box.checked); box.blur(); render(); });
@@ -200,6 +206,7 @@ function shapeRows(editor: Editor, tool: GroundTool, render: () => void): HTMLEl
   };
   rows.push(h('div.gp-checks', {},
     ...(tool.mode === 'hill' || tool.mode === 'level' ? [check('Dirt on steep sides', tool.dirt, 'Paints them with the second texture of the ground\'s own blend', (v) => { tool.dirt = v; setPref('groundDirt', v); })] : []),
+    check('Lock ground under buildings', tool.lock, 'The ground under roads, buildings, points of interest and other brushes stays as it is', (v) => { tool.lock = v; }),
     check('Show where units can walk', tool.showWalk, 'Colours the slopes while you shape', (v) => { tool.showWalk = v; setPref('groundWalk', v); }),
     ...(tool.showWalk ? [h('div.gp-key', {},
       h('span.all', {}, `to ${WALK_ALL}° everyone`), h('span.small', {}, `to ${WALK_MAX}° small units`), h('span.none', {}, 'steeper: nobody'))] : []),
@@ -208,12 +215,34 @@ function shapeRows(editor: Editor, tool: GroundTool, render: () => void): HTMLEl
   const show = () => {
     if (!under.isConnected) return;
     const u = tool.under;
-    const text = u ? `Height ${Math.round(u.z)} · slope ${Math.round(u.slope)}°${u.slope >= 2 ? ` · ${walkLabel(u.slope)}` : ''}` : 'Point at the ground to see its height';
+    const text = u ? `Height ${Math.round(u.z)} · slope ${Math.round(u.slope)}°${tool.locked ? ` · locked under a ${tool.locked}` : u.slope >= 2 ? ` · ${walkLabel(u.slope)}` : ''}` : 'Point at the ground to see its height';
     if (under.textContent !== text) under.textContent = text;
   };
   watchUnder = show;
   under.textContent = 'Point at the ground to see its height';
   rows.push(under, h('div.hint.gp-keys', {}, KEYS[tool.mode] ?? 'Ctrl: opposite · Shift: smooth · Shift + wheel: radius'));
+  return rows;
+}
+
+/** Mirror, and where its middle is. */
+function mirrorRows(tool: GroundTool, render: () => void): HTMLElement[] {
+  const rows = [h('div.row.gp-steps.gp-mirror', { title: 'What you do on one side of the map also happens on the other' }, h('label', {}, 'Mirror'),
+    choice(MIRRORS, tool.mirrorMode, (v) => { tool.mirrorMode = v; tool.pickingMiddle = false; render(); }))];
+  if (tool.mirrorMode === 'off') return rows;
+  const middle = tool.mirrorMiddle;
+  const field = (axis: 'x' | 'y') => {
+    const input = h('input', { type: 'number', step: '16', value: String(middle[axis]), 'aria-label': `Middle ${axis}`, title: `Middle of the map, ${axis}` }) as HTMLInputElement;
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (input.value.trim() !== '' && Number.isFinite(v)) tool.middle = { ...middle, [axis]: v };
+      input.blur();
+      render();
+    });
+    return input;
+  };
+  rows.push(h('div.row.gp-height.gp-middle', {}, h('label', {}, 'Middle'), field('x'), field('y'),
+    h(tool.pickingMiddle ? 'button.active' : 'button', { title: 'Then click the ground: the map is mirrored there', onclick: () => { tool.pickingMiddle = !tool.pickingMiddle; render(); } }, 'Set'),
+    h('button', { title: 'Back to the middle of the map boundary', disabled: tool.middle === null, onclick: () => { tool.middle = null; render(); } }, '✕')));
   return rows;
 }
 
@@ -294,7 +323,7 @@ function paintRows(editor: Editor, tool: GroundTool, render: () => void): HTMLEl
     : h('div.gp-sh', {}, h('h3', {}, 'Textures')));
   if (!def) rows.push(h('div.hint', {}, 'Paint shows the second, Erase brings back the first.'));
   rows.push(h('div.gp-tiles', {}, ...tiles));
-  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')), radiusSlider(tool), strengthSlider(tool), edgeSlider(tool),
+  rows.push(h('div.gp-sh', {}, h('h3', {}, 'Brush')), radiusSlider(tool), strengthSlider(tool), edgeSlider(tool), ...mirrorRows(tool, render),
     h('button.gp-wide', {
       title: 'Paints slopes too steep to walk with the second texture of the ground\'s own blend (one undo step)',
       onclick: () => {

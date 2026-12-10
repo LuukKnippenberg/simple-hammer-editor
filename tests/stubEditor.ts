@@ -1,5 +1,6 @@
 import { VmfDocument, type MapEntity, type MapSolid } from '../src/vmf/map.ts';
 import { History } from '../src/edit/history.ts';
+import { solidBounds } from '../src/edit/brushes.ts';
 import type { Editor } from '../src/editor.ts';
 
 /**
@@ -13,7 +14,7 @@ export function stubEditor(doc = VmfDocument.empty()): Editor {
     clear() { this.solids.clear(); this.entities.clear(); },
   };
   return {
-    doc, history: new History(() => doc), changed() {}, emit() {}, selection,
-    world: { raycast: () => null, visibleKinds: { handle: true } },
+    doc, history: new History(() => doc), changed() {}, emit() {}, selection, hidden: new Set(),
+    world: { raycast: () => null, solidBounds, visibleKinds: { handle: true } },
   } as unknown as Editor;
 }
