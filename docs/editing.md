@@ -166,6 +166,7 @@ The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src
   red there, and the panel says what locks it. Fences don't lock the ground.
 - **Fit ground** (in the Selection panel of a road, building, interior, fence or brush) cuts and fills the ground to it,
   with banks of at most 30° (`src/edit/fitGround.ts`). Other roads and buildings keep their ground while the lock is on.
+  A road's box while drawing has it as a switch, see [generators/roads-powerlines.md](generators/roads-powerlines.md).
 - **Mirror** does everything the Ground tool does on the other side of the map too: *Turn* (half a turn), left and right, or
   top and bottom (`src/edit/mirror.ts`). It copies no props, roads or buildings. The middle is that of the map boundary;
   *Set* takes it from a click, ✕ goes back. It is off at every start.

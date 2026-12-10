@@ -23,7 +23,8 @@ import { stairsSheet } from './stairsOptions.ts';
 import { pathPointsSection, pointAxis } from './pathPointsList.ts';
 import { buildStairs, type StairsFlight } from '../gen/stairs.ts';
 import { VmfDocument } from '../vmf/map.ts';
-import { h } from './dom.ts';
+import { h, toast } from './dom.ts';
+import { row, toggle } from './form.ts';
 
 /**
  * The Generate flow's viewport panel (top left, where the tool options are): "‹ Generate  <name>", the steps
@@ -83,7 +84,7 @@ export function mountGeneratePanel(editor: Editor, viewport: HTMLElement): void 
   /** Road settings: the next road's, and in Tune also the one just drawn (all roads rebuild, so crossings stay open). */
   const roadRows = (tune: boolean): HTMLElement[] => {
     const roadTool = editor.tools.tools.road as RoadTool;
-    return roadSheet(roadTool, (patch) => {
+    const sheet = roadSheet(roadTool, (patch) => {
       // A new style brings its own width and pavement.
       if (patch.style) {
         roadTool.setStyle(patch.style);
@@ -96,6 +97,13 @@ export function mountGeneratePanel(editor: Editor, viewport: HTMLElement): void 
         tool.squashed();
       } else render();
     });
+    const fit = toggle(roadTool.fit, (v) => {
+      roadTool.fit = v;
+      if (tune) tool.squashed();
+      else render();
+      if (v && !editor.doc.allSolids().some((s) => s.isDisplacement)) toast(editor.container, 'This map has no terrain (Ground tool: turn the floor into terrain)');
+    }, 'Cuts and fills the terrain to the road, again after every change here. Turned off, the ground goes back to how it was. The ground under other roads and buildings stays, unless the Ground tool\'s lock is off');
+    return [...sheet, row('Fit to ground', fit)];
   };
 
   /** Powerline settings: the next line's, and in Tune also the one just built. */

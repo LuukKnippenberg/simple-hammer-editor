@@ -39,8 +39,10 @@ export class RoadTool implements Tool {
   width = ROAD_STYLES.asphalt.width;
   pavement = ROAD_STYLES.asphalt.pavement;
   radius = 256;
-  /** Called with each road it builds (the Generate flow's Tune step). */
-  onBuilt?: (road: MapEntity) => void;
+  /** Fit to ground: the terrain is brought to the road, again on every change in the Generate flow's Tune step. */
+  fit = false;
+  /** Called with each road it builds, and the branches built with it (the Generate flow's Tune step). */
+  onBuilt?: (road: MapEntity, branches: MapEntity[]) => void;
   /** The pins shown while no points are being placed: the road just built, in the Generate flow's Tune step. */
   tuned?: () => PathTarget | null;
   /** The points' pins: dragged, inserted, removed and branched from while placing. */
@@ -187,6 +189,7 @@ export class RoadTool implements Tool {
     this.reset();
     if (!specs.length || unchanged) return;
     const label = `Draw ${ROAD_STYLES[specs[0].style].label.toLowerCase()}`;
+    const before = new Set(this.editor.doc.entities);
     let e: MapEntity | null;
     if (editing) {
       rebuildRoads(this.editor, label, { replace: [editing, specs[0]], add: specs.slice(1) });
@@ -194,7 +197,7 @@ export class RoadTool implements Tool {
     } else e = rebuildRoads(this.editor, label, { add: specs });
     if (e) {
       this.editor.selection.set([], [e]);
-      this.onBuilt?.(e);
+      this.onBuilt?.(e, roadEntities(this.editor.doc).map((r) => r.entity).filter((r) => r !== e && !before.has(r)));
     }
   }
 

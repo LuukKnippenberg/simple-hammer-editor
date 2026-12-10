@@ -13,6 +13,9 @@ interface Op {
   redo(): void;
 }
 
+/** A recorded step, to take back on its own later (`takeBack`). */
+export type HistoryOp = object;
+
 /** One undo step as the History panel lists it. */
 export interface HistoryStep {
   label: string;
@@ -90,6 +93,23 @@ export class History {
     if (!ops.length) return;
     this.push(composite(label, ops));
     this.onChange();
+  }
+
+  /** The newest applied step, or null. */
+  get newest(): HistoryOp | null {
+    return this.undoStack[this.undoStack.length - 1] ?? null;
+  }
+
+  /** Whether a step is applied (not undone, or squashed into another). */
+  has(step: HistoryOp): boolean {
+    return this.undoStack.includes(step as Op);
+  }
+
+  /** Takes back one older step (or part of a squashed one) and leaves the newer ones, which mustn't have changed the same things. This is a step too. */
+  takeBack(label: string, step: HistoryOp): void {
+    const op = step as Op;
+    op.undo();
+    this.effect(label, () => op.redo(), () => op.undo());
   }
 
   /** How many steps can be undone: a mark for `squash`. */
