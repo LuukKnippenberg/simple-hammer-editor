@@ -1,5 +1,5 @@
 // Hills, craters and height levels with the Ground tool (src/edit/groundTool.ts, landforms.ts) in the real editor,
-// dirt on their steep sides, and the checklist's camera blocks and Reachable on foot. Saves nothing. Exits non-zero
+// dirt on their steep sides, rock faces on cliffs (cliffs.ts), and the checklist's camera blocks and Reachable on foot. Saves nothing. Exits non-zero
 // when a check fails.
 //   SHE_PORT=5203 node scripts/ground-hills-test.mjs [--shots <dir>]
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ await withEditor(async (d, page) => {
   const shot = async (name) => { if (shotsAt) { await page.waitForTimeout(500); await page.screenshot({ path: join(shotsAt, `${name}.png`) }); } };
   const tool = (o = {}) => d.eval((o) => {
     const ed = window.__editor.editor;
-    Object.assign(ed.tools.tools.ground, { mode: 'hill', hillShape: 'round', hillRadius: 384, hillHeight: 128, radius: 256, levelMode: 'up', levelStep: 128, dirt: true, ...o });
+    Object.assign(ed.tools.tools.ground, { mode: 'hill', hillShape: 'round', hillRadius: 384, hillHeight: 128, radius: 256, levelMode: 'up', levelStep: 128, dirt: true, rock: null, ...o });
     ed.emit('ground');
   }, o);
   const fresh = async (o) => {
@@ -138,8 +138,44 @@ await withEditor(async (d, page) => {
   await page.mouse.move(700, 780);
   await shot('levels');
 
+  // ---- Rock faces ----
+  const rock = () => d.eval(async () => {
+    const { isCliff, cliffMaterial, traceCliffs, groundOf } = await import('/src/edit/cliffs.ts');
+    const ed = window.__editor.editor, own = ed.doc.worldEntity.solids.filter(isCliff);
+    return { walls: own.length, rock: [...new Set(own.map(cliffMaterial))].join(), cliffs: traceCliffs(groundOf(ed.doc)).length };
+  });
+  await fresh({ mode: 'level' });
+  check('the panel offers rock for cliffs', (await page.locator('.gp-rock').allTextContents()).join() === 'None,Crag,Ledges,Earth,Bare');
+  await click([300, 500, 0]);
+  check('without rock a level has none', (await rock()).walls === 0);
+  await page.click('.gp-rock[data-rock="NATURE/CLIFF03A"]');
+  await d.drag([600, 500, 0], [1000, 500, 0], { steps: 8 });
+  await page.waitForTimeout(250);
+  const ledges = await rock();
+  check('with it, the cliffs a drag makes get rock', ledges.walls > 4 && ledges.rock === 'NATURE/CLIFF03A' && (await steps()) === 2, ledges);
+  await shot('rock');
+  await undo();
+  check('undo takes them away along with the level', (await rock()).walls === 0);
+  await d.eval(() => window.__editor.editor.redo());
+  check('and redo brings them back', (await rock()).walls === ledges.walls);
+  await tool({ mode: 'ramp', radius: 112 });
+  await d.drag([700, -100, 0], [700, 330, 128], { steps: 8 });
+  await page.waitForTimeout(250);
+  const cutRock = await rock();
+  check('a ramp cuts through them', cutRock.walls > 0 && cutRock.walls < ledges.walls && (await d.eval(() => window.__editor.editor.world.column(700, 100).ups.filter((f) => f.z > 20 && f.nz < 0.7).length)) === 0, cutRock);
+  await tool({ mode: 'paint', radius: 256, set: 'NATURE/BLEND_GRASS01_MUD01' });
+  await click([700, 330, 128]);
+  check('painting leaves them alone', JSON.stringify(await rock()) === JSON.stringify(cutRock), await rock());
+  await tool({ mode: 'level' });
+  await page.click('.gp-rock[data-rock=""]');
+  await page.click('.gp-allrock');
+  check('None takes all of them away', (await rock()).walls === 0);
+  await page.click('.gp-rock[data-rock="NATURE/CLIFF04A"]');
+  await page.click('.gp-allrock');
+  check('Use on all cliffs gives every cliff rock', (await rock()).walls > 0 && (await rock()).rock === 'NATURE/CLIFF04A', await rock());
+
   // ---- Reachable on foot, and camera blocks ----
-  await fresh({ mode: 'level', radius: 200 });
+  await fresh({ mode: 'level', radius: 200, rock: 'NATURE/CLIFF03B' });
   const flat = await settled();
   check('a flat map: everything can be reached', flat.reach?.ok === true, flat.reach);
   // A plateau under a requisition point, without a way up.

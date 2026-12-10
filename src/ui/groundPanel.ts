@@ -1,10 +1,11 @@
 import type { Editor } from '../editor.ts';
 import { HILL_HEIGHT_MAX, HILL_RADIUS_MAX, HILL_RADIUS_MIN, RADIUS_MAX, RADIUS_MIN, isPainting, makeTerrain, type GroundTool } from '../edit/groundTool.ts';
 import { GROUND_SETS, WALK_ALL, WALK_MAX, walkLabel, type GroundMode } from '../edit/terrain.ts';
+import { CLIFF_SETS, isCliff } from '../edit/cliffs.ts';
 import type { HillShape, LevelMode } from '../edit/landforms.ts';
 import { BLEND_FOLDER } from '../edit/multiblend.ts';
 import { loadVmt } from '../assets/vmt.ts';
-import { textureThumbnail } from '../assets/thumbnails.ts';
+import { materialThumbnail, textureThumbnail } from '../assets/thumbnails.ts';
 import { openBlender } from './blender.ts';
 import { h, toast } from './dom.ts';
 import { getPref, setPref } from './prefs.ts';
@@ -32,8 +33,8 @@ const LEVEL_MODES: [LevelMode, string, string][] = [
   ['up', 'Up', 'One level above the ground where the drag starts'], ['same', 'Along', 'The same level as the ground where the drag starts'],
   ['down', 'Down', 'One level below the ground where the drag starts'],
 ];
-/** How high a level can be: from 128 on, its cliffs are too steep for everyone and hide what's on top. */
-const LEVEL_STEPS = [128, 192, 256];
+/** How high a level can be: from 96 on, its cliffs are too steep for everyone, and from 128 on they hide what's on top. */
+const LEVEL_STEPS = [96, 128, 192, 256];
 const KEYS: Partial<Record<GroundMode, string>> = {
   ramp: 'Shift + wheel: width · Esc: cancel', hill: 'Shift + wheel: width · Esc: cancel',
   level: 'Ctrl: down instead of up · Shift + wheel: radius · Ramp: a way up',
@@ -45,7 +46,7 @@ const short = (path: string) => path.split('/').pop() ?? path;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 'es'}`;
 
 /** Selected displacement patches: what the brush and the noise fill are limited to. */
-const selectedPatches = (editor: Editor) => [...editor.selection.solids].filter((s) => s.isDisplacement);
+const selectedPatches = (editor: Editor) => [...editor.selection.solids].filter((s) => s.isDisplacement && !isCliff(s));
 
 /** The Ground tool's hint line: what a drag does in this mode, and that a selection limits it. */
 export function groundHint(editor: Editor): string {
@@ -132,7 +133,7 @@ export function groundRows(editor: Editor, tool: GroundTool, render: () => void)
   };
   const rows = [
     h('div.gp-tabs', { role: 'tablist' }, tab('shape', 'Shape'), tab('paint', 'Paint')),
-    ...(painting ? paintRows(editor, tool, render) : shapeRows(tool, render)),
+    ...(painting ? paintRows(editor, tool, render) : shapeRows(editor, tool, render)),
   ];
   const floors = [...editor.selection.solids].filter((s) => !s.entity && !s.isDisplacement);
   if (floors.length) {
@@ -157,10 +158,12 @@ function restore(tool: GroundTool): void {
   tool.showWalk = getPref('groundWalk') ?? tool.showWalk;
   tool.showContours = getPref('groundContours') ?? tool.showContours;
   tool.dirt = getPref('groundDirt') ?? tool.dirt;
+  const rock = getPref('groundRock');
+  if (rock !== undefined) tool.rock = CLIFF_SETS.find((c) => c.material === rock)?.material ?? null;
 }
 
 /** The Shape tab: modes, brush, the height to flatten to, and what is shown on the ground. */
-function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
+function shapeRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
   const rows: HTMLElement[] = [modeButtons(tool, SHAPE_MODES, render), modeButtons(tool, FORM_MODES, render)];
   if (tool.mode === 'flatten') {
     const height = h('input', { type: 'number', step: '8', value: tool.flattenTo === null ? '' : String(tool.flattenTo), placeholder: 'where I start', 'aria-label': 'Height to flatten to', title: 'Empty: the height where the drag starts' }) as HTMLInputElement;
@@ -180,7 +183,7 @@ function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
   } else if (tool.mode === 'level') {
     rows.push(choice(LEVEL_MODES, tool.levelMode, (v) => { tool.levelMode = v; render(); }),
       h('div.row.gp-steps', {}, h('label', {}, 'Level'), choice(LEVEL_STEPS.map((n) => [n, String(n), `${n} units high`]), tool.levelStep, (v) => { tool.levelStep = v; render(); })),
-      radiusSlider(tool));
+      radiusSlider(tool), ...cliffRows(editor, tool, render));
   } else if (tool.mode === 'ramp') {
     rows.push(slider({ label: 'Width', min: RADIUS_MIN * 2, max: RADIUS_MAX, step: 32, value: tool.radius * 2, fmt: String, set: (v) => (tool.radius = v / 2) }), edgeSlider(tool));
   } else {
@@ -212,6 +215,31 @@ function shapeRows(tool: GroundTool, render: () => void): HTMLElement[] {
   under.textContent = 'Point at the ground to see its height';
   rows.push(under, h('div.hint.gp-keys', {}, KEYS[tool.mode] ?? 'Ctrl: opposite · Shift: smooth · Shift + wheel: radius'));
   return rows;
+}
+
+/** The rock on the cliffs of levels, and all cliffs at once. */
+function cliffRows(editor: Editor, tool: GroundTool, render: () => void): HTMLElement[] {
+  const pick = (rock: string | null) => { tool.rock = rock; setPref('groundRock', rock ?? ''); render(); };
+  const tile = (rock: string | null, label: string, title: string) => {
+    const img = h('img', { alt: '' }) as HTMLImageElement;
+    if (rock) void materialThumbnail(rock, 128).then((u) => (u ? (img.src = u) : img.classList.add('missing')));
+    const b = h(`button.gp-rock${tool.rock === rock ? '.on' : ''}` as 'button', { title, 'aria-pressed': String(tool.rock === rock), onclick: () => pick(rock) }, rock ? img : h('span.gp-bare', {}), label);
+    b.dataset.rock = rock ?? '';
+    return b;
+  };
+  const rock = CLIFF_SETS.find((c) => c.material === tool.rock);
+  return [
+    h('div.gp-sh', {}, h('h3', {}, 'Cliffs'), h('span', {}, rock ? 'get rock faces' : 'stay bare ground')),
+    h('div.gp-rocks', {}, tile(null, 'None', 'Only the ground itself'), ...CLIFF_SETS.map((c) => tile(c.material, c.label, c.title))),
+    h('button.gp-wide.gp-allrock', {
+      title: rock ? 'Gives every cliff on the map these rock faces (one undo step)' : 'Takes the rock faces off every cliff on the map (one undo step)',
+      onclick: () => {
+        const had = editor.doc.worldEntity.solids.some(isCliff);
+        const n = tool.rockEverywhere();
+        toast(editor.container, !rock ? (had ? 'Removed all rock faces · one undo step' : 'There are no rock faces') : n ? 'Rock faces on all cliffs · one undo step' : 'No cliffs found: paint a level first');
+      },
+    }, rock ? 'Use on all cliffs' : 'Remove all rock faces'),
+  ];
 }
 
 /** Refreshes the line with the height under the cursor; called every frame. */

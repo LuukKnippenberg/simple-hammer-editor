@@ -23,6 +23,8 @@ export interface Prefs {
   groundContours?: boolean;
   /** Whether the hills and levels it makes get dirt on their steep sides (unset: yes). */
   groundDirt?: boolean;
+  /** Ground tool: the rock on the cliffs of levels ('' for none). */
+  groundRock?: string;
   /** The tool options card in the view is folded down to its title. */
   toolCardFolded?: boolean;
   quad?: { on: boolean; views?: import('../render/quadView.ts').PaneKind[]; split?: [number, number] };

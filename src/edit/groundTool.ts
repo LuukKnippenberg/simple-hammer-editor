@@ -10,6 +10,7 @@ import {
 import { hillTerrain, levelTarget, levelTerrain, nearestVertex, paintSteep, steepest, type HillShape, type LevelMode } from './landforms.ts';
 import { terrainPatch } from '../gen/layout.ts';
 import { solidBounds } from './brushes.ts';
+import { CLIFF_SETS, allCliffs, fitCliffs, isCliff } from './cliffs.ts';
 import { lowerSkyFloor, skyFloorUnder } from './skyFloor.ts';
 import type { NoiseLayer } from './multiblend.ts';
 
@@ -37,7 +38,7 @@ class TerrainEdit {
   /** With terrain selected, only that changes (so a brush at a yard's edge doesn't reach the field next to it). */
   constructor(editor: Editor) {
     this.editor = editor;
-    const shown = (s: MapSolid) => s.isDisplacement && !editor.hidden.has(s);
+    const shown = (s: MapSolid) => s.isDisplacement && !isCliff(s) && !editor.hidden.has(s);
     const selected = [...editor.selection.solids].filter(shown);
     this.solids = selected.length ? selected : editor.doc.allSolids().filter(shown);
   }
@@ -84,8 +85,11 @@ class TerrainEdit {
     this.changed.clear();
   }
 
-  /** Ends the edit as one undo step. With `fitSky`, ground that went below the sky floor takes the floor along. */
-  finish(label: string, opts: { fitSky?: boolean } = {}): void {
+  /**
+   * Ends the edit as one undo step. With `fitSky`, ground that went below the sky floor takes the floor along. Rock
+   * faces on the changed ground are made again; with `rock`, the cliffs in an area all get them.
+   */
+  finish(label: string, opts: { fitSky?: boolean; painted?: boolean; rock?: { area: (p: Vector2) => boolean; material: string } } = {}): void {
     if (this.changed.size) {
       this.editor.history.group(label, () => {
         for (const d of this.changed) {
@@ -93,6 +97,9 @@ class TerrainEdit {
           this.read.get(d.solid)!.end();
         }
         if (opts.fitSky) lowerSkyFloor(this.editor);
+        if (opts.painted) return;
+        const boxes = [...this.changed].map((d) => d.bounds);
+        fitCliffs(this.editor, opts.rock?.area ?? ((p) => boxes.some((b) => planDistance(b, p.x, p.y) < 64)), opts.rock?.material ?? null);
       });
     }
     this.editor.changed();
@@ -117,7 +124,7 @@ interface Stroke {
  * Shapes and paints displacement terrain. Raise, lower, smooth and flatten work for as long as the button is held;
  * Ctrl does the opposite and Shift smooths. A ramp is dragged from one point to another, a hill is dragged out and
  * then pulled up (or down, into a crater), and levels are painted: the ground goes up or down a whole step, with cliffs
- * along the edge. Paint shows the second
+ * along the edge, which can get rock faces (cliffs.ts). Paint shows the second
  * texture of the ground set (with a MultiBlend set, the chosen layer), Erase brings back the first (the base);
  * painting with a different ground set switches the touched patches to it. One undo step per drag.
  */
@@ -149,6 +156,8 @@ export class GroundTool implements Tool {
   /** Level: up, down or along, and how high a level is. 128 makes cliffs nobody climbs, that hide what's on top. */
   levelMode: LevelMode = 'up';
   levelStep = 128;
+  /** Level: the rock its cliffs get, or null for none. */
+  rock: string | null = CLIFF_SETS[0].material;
   /** Hills and levels paint their steep sides with the ground's second texture. */
   dirt = true;
   /** Flatten: the height to go to; null goes to where the stroke starts. */
@@ -476,7 +485,7 @@ export class GroundTool implements Tool {
     const s = this.stroke!;
     this.stroke = null;
     if (!isPainting(s.mode) && s.spent < CLICK) this.work(s, CLICK - s.spent);
-    s.edit.finish(`Ground: ${s.mode}`);
+    s.edit.finish(`Ground: ${s.mode}`, { painted: isPainting(s.mode) });
   }
 
   // ---- Hills and craters: dragged out to their size, then pulled up or down ----
@@ -602,9 +611,13 @@ export class GroundTool implements Tool {
     if (this.dirt) {
       const reach = this.radius + 96;
       const disps = new Set(s.points.flatMap((p) => s.edit.near(p, reach)));
-      s.edit.touch(paintSteep([...disps], this.layer, (v) => s.points.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < reach)));
+      // Rock has grass along its top: only its foot gets dirt.
+      const foot = (z: number) => !this.rock || (s.mode === 'up' ? z < s.target - 1 : z < s.target + 1);
+      s.edit.touch(paintSteep([...disps], this.layer, (v) => foot(v.z) && s.points.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < reach)));
     }
-    s.edit.finish(`Ground: level ${s.mode}`, { fitSky: true });
+    const near = this.radius + 72;
+    const rock = this.rock ? { material: this.rock, area: (v: Vector2) => s.points.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < near) } : undefined;
+    s.edit.finish(`Ground: level ${s.mode}`, { fitSky: true, rock });
   }
 
   /** Paints the steep slopes of the selected terrain, or all of it, with the second texture. Returns how many patches changed. */
@@ -612,8 +625,13 @@ export class GroundTool implements Tool {
     const edit = new TerrainEdit(this.editor);
     const changed = paintSteep(edit.all(), this.layer);
     edit.touch(changed);
-    if (changed.length) edit.finish('Ground: paint steep slopes');
+    if (changed.length) edit.finish('Ground: paint steep slopes', { painted: true });
     return changed.length;
+  }
+
+  /** Gives every cliff on the map the rock picked, or takes all of it away. Returns how many walls there are. */
+  rockEverywhere(): number {
+    return allCliffs(this.editor, this.rock);
   }
 
   // ---- Ramp: dragged from one end to the other ----

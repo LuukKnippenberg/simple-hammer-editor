@@ -4,6 +4,7 @@ import type { MapSolid, MapSide, VmfDocument } from '../vmf/map.ts';
 import { buildBrushFaces, texelUV } from '../geom/brush.ts';
 import { buildDisplacement } from '../geom/displacement.ts';
 import type { MaterialLibrary, MaterialKind } from './materials.ts';
+import { isRock } from '../edit/cliffs.ts';
 import { terrainOverlayMaterial, type TerrainView } from './terrainOverlay.ts';
 
 /** Invisible in game and not solid, but casts lightmap shadows (batch keys are normalized material names). */
@@ -192,7 +193,8 @@ export class WorldRenderer {
   }
 
   private syncOverlay(key: string, b: Batch): void {
-    const on = isTerrain(key) && b.mesh.visible && (this.terrainView.walk || this.terrainView.contours);
+    // Rock faces keep their own look: nobody expects to walk up those.
+    const on = isTerrain(key) && !isRock(key.split(CELL_MARK)[0]) && b.mesh.visible && (this.terrainView.walk || this.terrainView.contours);
     if (on && !b.overlay) {
       b.overlay = new Mesh(b.mesh.geometry, this.overlayMaterial);
       b.overlay.matrixAutoUpdate = false;

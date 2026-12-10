@@ -144,9 +144,15 @@ The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src
 - **Hill** places a round, plateau, bluff or rough hill (`src/edit/landforms.ts`). A click places one of the size and
   height in the panel; a drag sets the size, then moving the mouse up or down sets the height (down digs a crater) and
   a click places it. Enter places it too, Esc cancels.
-- **Levels** paints the ground one level (128, 192 or 256 units) *Up* or *Down*, or *Along* at the height where the
+- **Levels** paints the ground one level (96, 128, 192 or 256 units) *Up* or *Down*, or *Along* at the height where the
   drag starts. The edges are cliffs too steep for every unit; a Ramp makes the way up, at least 256 long per level.
   Where a map's terrain points lie more than 64 apart, the cliffs are less steep.
+- **Cliffs** (with Levels) gives the cliffs you paint **rock faces**, made the way the forest maps make theirs: walls of
+  displacement terrain in front of the ground's own cliff, in `nature/cliff03b`, `03a`, `04a` or `01a`, whose texture
+  has grass at the top and fits once over the height (`src/edit/cliffs.ts`). They follow the cliff's edge, stop at
+  ramps, and are made again when the ground near them changes. Cliffs that touch share one rock. *Use on all cliffs*
+  gives them to the whole map (with *None* it takes them all away). They are normal brushes, marked with `she_cliff`
+  in their `editor` block, so a wall you delete comes back the next time its cliff changes.
 - *Dirt on steep sides* paints new hills and levels with the second texture of their own blend; the Paint tab's
   *Dirt on all steep slopes* does it for the selected terrain, or all of it.
 - **Show where units can walk** colours slopes while shaping: green up to 36° (every unit), yellow up to 45° (small
