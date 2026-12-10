@@ -13,8 +13,8 @@ import { clearBlendRows, noiseWeight, paintLayer, readBlendRows, writeBlendRows,
  */
 
 export type BrushMode = 'paint' | 'erase' | 'raise' | 'lower' | 'smooth' | 'flatten';
-/** What the Ground tool does: the brushes, and the ramp dragged from one point to another. */
-export type GroundMode = BrushMode | 'ramp';
+/** What the Ground tool does: the brushes, the ramp dragged from one point to another, hills and height levels. */
+export type GroundMode = BrushMode | 'ramp' | 'hill' | 'level';
 
 /** Blend materials: alpha 0 shows the first texture, 255 the second. */
 export const GROUND_SETS = [
@@ -126,7 +126,7 @@ export const planDistance = (b: Box3, x: number, y: number) =>
   Math.hypot(Math.max(0, b.min.x - x, x - b.max.x), Math.max(0, b.min.y - y, y - b.max.y));
 
 /** Moves a vertex up or down, whichever way its own normal points. */
-function lift(d: Disp, i: number, dz: number): void {
+export function lift(d: Disp, i: number, dz: number): void {
   const n = d.normals, k = i * 3;
   if (Math.abs(n[k]) < 1e-4 && Math.abs(n[k + 1]) < 1e-4 && n[k + 2]) {
     d.dists[i] += dz / n[k + 2];
@@ -140,14 +140,33 @@ function lift(d: Disp, i: number, dz: number): void {
 }
 
 /** Writes a sculpted displacement's heights back to its node. */
-function writeHeights(d: Disp): void {
+export function writeHeights(d: Disp): void {
   writeRows(d.node, 'distances', d.size, 1, d.dists);
   // Two decimals would move the vertices of tilted normals sideways and open cracks between patches.
   writeRows(d.node, 'normals', d.size, 3, d.normals, 6);
   d.bounds = new Box3().setFromPoints(Array.from({ length: d.size * d.size }, (_, i) => vertexPos(d, i)));
 }
 
-const planKey = (p: Vector3) => `${Math.round(p.x)},${Math.round(p.y)}`;
+/** Writes a displacement's painted texture back to its node. */
+export const writeAlphas = (d: Disp): void => writeRows(d.node, 'alphas', d.size, 1, d.alphas);
+
+/** Remembers a displacement's heights; the function returned puts them back exactly (its node too). */
+export function heightSnapshot(d: Disp): () => void {
+  const dists = d.dists.slice(), normals = d.normals.slice(), bounds = d.bounds.clone();
+  const blocks = ['distances', 'normals'].map((name) => ({ name, props: d.node.child(name)?.props }));
+  return () => {
+    d.dists.set(dists);
+    d.normals.set(normals);
+    d.bounds.copy(bounds);
+    for (const { name, props } of blocks) {
+      const block = d.node.child(name);
+      if (props) for (const [k, v] of props) block!.set(k, v);
+      else if (block) d.node.removeChild(block);
+    }
+  };
+}
+
+export const planKey = (p: Vector3) => `${Math.round(p.x)},${Math.round(p.y)}`;
 
 /**
  * Moves vertices towards the average of their neighbours, `passes` times. Vertices that meet at a seam count as one,
@@ -240,7 +259,7 @@ export function dab(disps: Disp[], centre: Vector3, o: BrushOptions): Disp[] {
   for (const d of changed) {
     if (!painting) writeHeights(d);
     else if (o.layer !== undefined) writeBlendRows(d.node, d.size, d.blend);
-    else writeRows(d.node, 'alphas', d.size, 1, d.alphas);
+    else writeAlphas(d);
   }
   return [...changed];
 }

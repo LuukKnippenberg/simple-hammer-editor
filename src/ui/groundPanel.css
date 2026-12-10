@@ -10,6 +10,9 @@
 .gp-modes { flex-wrap: nowrap; margin-bottom: 6px; }
 .gp-modes button { padding: 4px 2px; min-width: 0; }
 .gp-height input { flex: 1; min-width: 0; }
+.gp-choice { margin-bottom: 6px; }
+.gp-choice button { padding: 4px 2px; min-width: 0; }
+.gp-steps .gp-choice { flex: 1; margin: 0; }
 .gp-checks { margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--border); }
 .gp-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: -2px 0 6px 20px; font-size: 11.5px; color: var(--muted); }
 .gp-key span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }

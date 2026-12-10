@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Added hills and craters to the Ground tool: round, plateau, bluff or rough, dragged out to the size you want
+- Added height levels: paint ground a whole level up or down, with cliffs that units can't climb
+- Added dirt on steep slopes, for new hills and cliffs or all at once
+- Added a checklist warning when units can't walk to a start, requisition point or scrap pile
+- Added a checklist warning when the game's camera would end up inside a hill, with a button that fixes it
 - Added ramps to the Ground tool: drag from one point to another
 - Added flattening ground to a height you type or pick
 - Added colours that show where units can walk while shaping ground, and contour lines
