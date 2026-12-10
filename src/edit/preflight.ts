@@ -10,6 +10,9 @@ import { SETTING_GROUPS, groupState } from '../lw/mapSettings.ts';
 import { WAVE_TYPES } from '../lw/mapTemplates.ts';
 import { cameraSpawnFor } from '../lw/kits.ts';
 import { checkMission, missionEnds } from '../lw/missionCheck.ts';
+import { groundBelowSky, lowerSkyFloor } from './skyFloor.ts';
+import { cameraBlocks, makeCameraBlocks } from './cameraBlocks.ts';
+import { reach, showBlocked, targetName } from './reach.ts';
 
 export interface Check {
   id: string;
@@ -299,11 +302,13 @@ export function modeChecks(editor: Editor, mode: MapMode): Check[] {
   const content = contentBounds(editor);
   const env = environmentChecks(editor);
   const [shell, sun, boundary] = env;
+  const reached = mode === 'annihilation' || mode === 'overrun' ? reachCheck(editor) : null;
+  const reachable = reached ? [reached] : [];
   switch (mode) {
     case 'annihilation':
-      return [annihilationStarts(editor, content), resourcesCheck(editor), shell, sun, nameCheck(editor, mode), boundary];
+      return [annihilationStarts(editor, content), resourcesCheck(editor), ...reachable, shell, sun, nameCheck(editor, mode), boundary, ...env.slice(3)];
     case 'overrun':
-      return [overrunStarts(editor, content), waveSpawns(editor), overrunManager(editor, content), ...env];
+      return [overrunStarts(editor, content), waveSpawns(editor), ...reachable, overrunManager(editor, content), ...env];
     case 'mission':
       return [playerCamera(editor, content), missionFlow(editor), nameCheck(editor, mode), ...env];
     case 'empty':
@@ -311,11 +316,63 @@ export function modeChecks(editor: Editor, mode: MapMode): Check[] {
   }
 }
 
-/** Sky shell, sun and boundary: every mode needs them. */
+/** Ground dug into the sky floor; null while there is none (the list only shows it then). */
+function groundDepthCheck(editor: Editor): Check | null {
+  const low = groundBelowSky(editor.doc);
+  if (!low) return null;
+  return {
+    id: 'depth', label: 'Ground below the sky floor', severity: 'warning', ok: false,
+    detail: `The ground goes down to ${Math.round(low.z)}, but the sky floor is at ${Math.round(low.floor)}: units can't walk there.`,
+    fixLabel: 'Lower the sky floor', fix: () => lowerSkyFloor(editor),
+  };
+}
+
+/** High ground needs blocks that lift the game's camera over it; null while nothing is missing or left over. */
+function cameraBlockCheck(editor: Editor): Check | null {
+  const c = cameraBlocks(editor.doc);
+  if (!c || c.ok) return null;
+  return {
+    id: 'camerablocks', label: 'Camera over high ground', severity: 'warning', ok: false,
+    detail: c.need ? 'The camera doesn\'t follow the ground: zoomed in over the high parts, it would end up inside them.'
+      : 'The blocks that lift the camera over high ground are no longer needed.',
+    fixLabel: c.need ? 'Fit the camera blocks' : 'Remove the camera blocks', fix: () => makeCameraBlocks(editor),
+  };
+}
+
+/** vbsp stops at this many displacements. */
+const MAX_PATCHES = 2048;
+
+function patchCheck(editor: Editor): Check | null {
+  const n = editor.doc.allSolids().filter((s) => s.isDisplacement).length;
+  return n <= MAX_PATCHES ? null : {
+    id: 'patches', label: 'Too much terrain', severity: 'error', ok: false, detail: `${n} terrain patches: a map can't have more than ${MAX_PATCHES}.`,
+  };
+}
+
+/** Whether units can walk from the first start to everything players need; null until that is worked out. */
+function reachCheck(editor: Editor): Check | null {
+  const r = reach(editor);
+  if (!r) return null;
+  const base = { id: 'reach', label: 'Reachable on foot', severity: 'warning' as const };
+  if (!r.blocked.length) {
+    return { ...base, ok: true, detail: r.smallOnly.length ? `Yes, but ${plural(r.smallOnly.length, 'place')} only by small units: the way there is steeper than 36° (an estimate).`
+      : 'Units can walk from the first start to everything players need (an estimate).' };
+  }
+  const names = new Map<string, number>();
+  for (const e of r.blocked) names.set(targetName(e), (names.get(targetName(e)) ?? 0) + 1);
+  return {
+    ...base, ok: false,
+    detail: `Units can't walk from the first start to ${[...names].map(([n, k]) => plural(k, n)).join(', ')} (an estimate: models and doors don't count).`,
+    show: () => showBlocked(editor, r.blocked),
+  };
+}
+
+/** Sky shell, sun and boundary, which every mode needs, and what the ground needs. */
 function environmentChecks(editor: Editor): Check[] {
   const base = new Map(runChecks(editor).map((c) => [c.id, c]));
   const empty = !base.get('content')!.ok;
   const shell = base.get('shell')!, sun = base.get('sun')!, boundary = base.get('boundary')!;
+  const ground = [groundDepthCheck(editor), cameraBlockCheck(editor), patchCheck(editor)].filter((c): c is Check => !!c);
   return [
     { ...shell, label: 'Sky shell', detail: shell.ok ? 'Sealed: world sky brushes enclose the map.' : empty ? 'Nothing to enclose yet: draw a floor with the Block tool first.' : shell.detail },
     { ...sun, label: 'Sun light', detail: sun.detail === 'Present.' ? 'light_environment present.' : sun.detail },
@@ -324,10 +381,13 @@ function environmentChecks(editor: Editor): Check[] {
       ...boundary, label: 'Map boundary', severity: 'error',
       detail: boundary.ok ? 'Present: it limits the camera and gives fog of war its height data.' : 'Missing: the camera has no limits and fog of war no height data.',
     },
+    ...ground,
   ];
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
 const NOT_NUMBERED = 'Each start needs its own Owner Number (Player 0, Player 1, ...): the lobby only counts numbered starts.';
 
 function playerStarts(editor: Editor): MapEntity[] {
@@ -408,7 +468,7 @@ function waveSpawns(editor: Editor): Check {
   const n = countClass(editor, 'overrun_wave_spawnpoint');
   return {
     id: 'waves', label: 'Wave spawns', severity: 'warning', ok: n > 0,
-    detail: n ? `${n} placed. Their paths to the centre aren't checked yet.` : 'None: no waves can come. Place overrun_wave_spawnpoint entities along the edges.',
+    detail: n ? `${n} placed. Their way to the centre is under Reachable on foot.` : 'None: no waves can come. Place overrun_wave_spawnpoint entities along the edges.',
   };
 }
 

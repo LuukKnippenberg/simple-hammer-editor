@@ -35,7 +35,8 @@ export interface PlaneSpec {
 /** Three points on the plane in Hammer's order, so the face normal comes out as `normal`. */
 export function planeFace(p: PlaneSpec): FaceSpec {
   const n = p.normal.clone().normalize();
-  const t = Math.abs(n.z) > 0.999 ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1).cross(n).normalize();
+  // Level along the plane: on a gentle slope too, or it would come out flat.
+  const t = Math.hypot(n.x, n.y) < 1e-6 ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1).cross(n).normalize();
   const a = p.point.clone();
   const b = a.clone().addScaledVector(t, 128);
   const c = a.clone().addScaledVector(t.clone().cross(n), 128);

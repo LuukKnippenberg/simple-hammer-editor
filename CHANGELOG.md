@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-10
+
+### Added
+- Added hills and craters to the Ground tool: round, plateau, bluff or rough, dragged out to the size you want
+- Added height levels: paint ground a whole level up or down, with cliffs that units can't climb
+- Added rock faces for cliffs, like the forest maps have: four kinds of rock that follow the cliff's edge, and are fitted again when you change the ground
+- Added dirt on steep slopes, for new hills and cliffs or all at once
+- Added a checklist warning when units can't walk to a start, requisition point or scrap pile
+- Added a checklist warning when the game's camera would end up inside a hill, with a button that fixes it
+- Added mirroring to the Ground tool: what you shape or paint on one side of the map also happens on the other
+- Added a Fit ground button for roads, buildings, fences and blocks: it cuts and fills the ground to them
+- Added a Fit to ground switch to the road box: the ground is cut and filled to the road, again after every change
+- Added ramps to the Ground tool: drag from one point to another
+- Added flattening ground to a height you type or pick
+- Added colours that show where units can walk while shaping ground, and contour lines
+- Added a checklist warning for ground dug below the sky floor, with a button that fixes it
+
+### Changed
+- Raise, Lower, Smooth and Flatten now work for as long as you hold the mouse button, at a speed you set
+- The Ground tool now has Shape and Paint tabs, a soft or hard edge, and shows height and slope under the cursor
+- In the Ground tool, Ctrl does the opposite, Shift smooths and Shift + mouse wheel changes the radius
+- Props, start points, powerlines, fences and other things on the ground now move along when you shape it
+- The ground under roads and buildings now stays as it is while you shape, unless you turn that off
+- Shaping ground is much faster on big maps
+
+### Fixed
+- Fixed roads on gentle slopes being built flat, so they sank into the ground
+- Fixed holes tearing open when raising tall hills
+
 ## 0.3.0 - 2026-12-08
 
 ### Added

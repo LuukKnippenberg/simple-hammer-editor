@@ -25,6 +25,9 @@ Code: `src/gen/roads.ts`, `src/gen/streetMaterials.ts`.
 - **Editing**: selecting a road (or any of its brushes) shows the Road panel: style, width, pavement, corner radius
   and the street materials. Changes rebuild all roads. **Blend into ground** paints a worn dirt verge along both
   outer edges (or the whole width under a dirt track) on displacement terrain.
+- **Fit to ground** (in the box while drawing and tuning a road) cuts and fills the terrain to the road and its branches,
+  and does it again after every change: the ground first goes back to how it was, so a narrower or moved road leaves no
+  old cut behind. Switched off, the ground comes back. Road and ground are one undo step. It stays on for the next road.
 
 ### Street materials
 

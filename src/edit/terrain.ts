@@ -8,11 +8,13 @@ import { clearBlendRows, noiseWeight, paintLayer, readBlendRows, writeBlendRows,
 /**
  * Painting and sculpting displacement terrain. A brush stroke changes the alphas (which of a blend
  * material's two textures shows) or the distances (height) of every displacement vertex in its radius.
- * Vertices are found by world position, so the shared edges of neighbouring patches change alike and
- * no cracks open.
+ * Vertices are found by their position seen from above, so the shared edges of neighbouring patches change
+ * alike and no cracks open.
  */
 
-export type GroundMode = 'paint' | 'erase' | 'raise' | 'lower' | 'smooth' | 'flatten';
+export type BrushMode = 'paint' | 'erase' | 'raise' | 'lower' | 'smooth' | 'flatten';
+/** What the Ground tool does: the brushes, the ramp dragged from one point to another, hills and height levels. */
+export type GroundMode = BrushMode | 'ramp' | 'hill' | 'level';
 
 /** Blend materials: alpha 0 shows the first texture, 255 the second. */
 export const GROUND_SETS = [
@@ -41,6 +43,8 @@ export interface Disp {
   /** Spacing between neighbouring vertices. */
   step: number;
   bounds: Box3;
+  /** Whether the face looks up: shaping moves ground up and down, and leaves walls made of terrain alone. */
+  floor: boolean;
 }
 
 function rows(node: KVNode | undefined, size: number, stride: number): Float32Array {
@@ -52,13 +56,14 @@ function rows(node: KVNode | undefined, size: number, stride: number): Float32Ar
   return out;
 }
 
-function writeRows(disp: KVNode, name: string, size: number, stride: number, data: Float32Array): void {
+function writeRows(disp: KVNode, name: string, size: number, stride: number, data: Float32Array, decimals = 2): void {
   let block = disp.child(name);
   if (!block) {
     block = new KVNode(name);
     disp.items.push(block);
   }
-  const fmt = (v: number) => String(Math.round(v * 100) / 100);
+  const k10 = 10 ** decimals;
+  const fmt = (v: number) => String(Math.round(v * k10) / k10);
   for (let r = 0; r < size; r++) {
     const vals: string[] = [];
     for (let k = 0; k < size * stride; k++) vals.push(fmt(data[r * size * stride + k]));
@@ -86,7 +91,7 @@ export function readDisp(solid: MapSolid): Disp | null {
     }
     const base = grid.positions.map((p, i) => p.clone().addScaledVector(new Vector3(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]), -dists[i]));
     const bounds = new Box3().setFromPoints(grid.positions);
-    return { solid, node, size, normals, dists, alphas, blend: readBlendRows(node, size), base, step: grid.base[0].distanceTo(grid.base[1]), bounds };
+    return { solid, node, size, normals, dists, alphas, blend: readBlendRows(node, size), base, step: grid.base[0].distanceTo(grid.base[1]), bounds, floor: face.plane.normal.z > 0.3 };
   }
   return null;
 }
@@ -95,69 +100,217 @@ export const vertexPos = (d: Disp, i: number) =>
   d.base[i].clone().add(new Vector3(d.normals[i * 3], d.normals[i * 3 + 1], d.normals[i * 3 + 2]).multiplyScalar(d.dists[i]));
 
 export interface BrushOptions {
-  mode: GroundMode;
+  mode: BrushMode;
   radius: number;
   /** 0..1 per dab. */
   strength: number;
-  /** Flatten: the height to level to. */
-  level?: number;
+  /** Raise and lower: units the ground under the centre moves by in this dab, instead of going by the strength. */
+  amount?: number;
+  /** How much of the radius fades out: 1 from the centre (soft), towards 0 only at the rim (hard). */
+  edge?: number;
+  /** Flatten: the height to level to (one for each place, when there are more). */
+  level?: number | number[];
   /** Paint a MultiBlend layer (0 = base, 1..3) instead of the two-texture alphas; Erase goes back to the base. */
   layer?: number;
 }
 
-/**
- * One dab of the brush at `centre`. Returns the displacements it changed (their nodes are already
- * updated; bump their solids' versions to redraw).
- */
-export function dab(disps: Disp[], centre: Vector3, o: BrushOptions): Disp[] {
-  const r2 = o.radius * o.radius;
-  const near = disps.filter((d) => d.bounds.distanceToPoint(centre) <= o.radius);
-  if (!near.length) return [];
-  const fall = (p: Vector3) => {
-    const dx = p.x - centre.x, dy = p.y - centre.y;
-    const t = (dx * dx + dy * dy) / r2;
-    return t >= 1 ? 0 : (1 - t) * (1 - t);
+/** The brush's effect `dist` from its centre, 0..1. */
+export function brushFalloff(dist: number, radius: number, edge = 1): number {
+  const soft = Math.max(0.05, Math.min(1, edge));
+  const t = Math.max(0, dist / radius - (1 - soft)) / soft;
+  return t >= 1 - 1e-9 ? 0 : (1 - t * t) * (1 - t * t);
+}
+
+/** How far a point is from a box, seen from above. */
+export const planDistance = (b: Box3, x: number, y: number) =>
+  Math.hypot(Math.max(0, b.min.x - x, x - b.max.x), Math.max(0, b.min.y - y, y - b.max.y));
+
+/** Moves a vertex up or down, whichever way its own normal points. */
+export function lift(d: Disp, i: number, dz: number): void {
+  const n = d.normals, k = i * 3;
+  if (Math.abs(n[k]) < 1e-4 && Math.abs(n[k + 1]) < 1e-4 && n[k + 2]) {
+    d.dists[i] += dz / n[k + 2];
+    return;
+  }
+  const v = new Vector3(n[k], n[k + 1], n[k + 2]).multiplyScalar(d.dists[i]);
+  v.z += dz;
+  const len = v.length();
+  if (len > 1e-3) { n[k] = v.x / len; n[k + 1] = v.y / len; n[k + 2] = v.z / len; } else { n[k] = n[k + 1] = 0; n[k + 2] = 1; }
+  d.dists[i] = len;
+}
+
+/** Writes a sculpted displacement's heights back to its node. */
+export function writeHeights(d: Disp): void {
+  writeRows(d.node, 'distances', d.size, 1, d.dists);
+  // Two decimals would move the vertices of tilted normals sideways and open cracks between patches.
+  writeRows(d.node, 'normals', d.size, 3, d.normals, 6);
+  d.bounds = new Box3().setFromPoints(Array.from({ length: d.size * d.size }, (_, i) => vertexPos(d, i)));
+}
+
+/** Writes a displacement's painted texture back to its node. */
+export const writeAlphas = (d: Disp): void => writeRows(d.node, 'alphas', d.size, 1, d.alphas);
+
+/** Remembers a displacement's heights; the function returned puts them back exactly (its node too). */
+export function heightSnapshot(d: Disp): () => void {
+  const dists = d.dists.slice(), normals = d.normals.slice(), bounds = d.bounds.clone();
+  const blocks = ['distances', 'normals'].map((name) => ({ name, props: d.node.child(name)?.props }));
+  return () => {
+    d.dists.set(dists);
+    d.normals.set(normals);
+    d.bounds.copy(bounds);
+    for (const { name, props } of blocks) {
+      const block = d.node.child(name);
+      if (props) for (const [k, v] of props) block!.set(k, v);
+      else if (block) d.node.removeChild(block);
+    }
   };
-  // Heights before this dab, by position, for smoothing across patch edges.
-  const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;
-  const heights = new Map<string, number>();
-  if (o.mode === 'smooth') for (const d of near) for (let i = 0; i < d.size * d.size; i++) { const p = vertexPos(d, i); heights.set(key(p.x, p.y), p.z); }
-  const changed: Disp[] = [];
-  for (const d of near) {
-    let touched = false;
+}
+
+export const planKey = (p: Vector3) => `${Math.round(p.x)},${Math.round(p.y)}`;
+
+/**
+ * Moves vertices towards the average of their neighbours, `passes` times. Vertices that meet at a seam count as one,
+ * with the neighbours from both sides, so they stay together. `weight` is how far each vertex goes, 0..1.
+ */
+function smooth(disps: Disp[], passes: number, weight: (p: Vector3) => number): Set<Disp> {
+  const index = new Map<string, number>();
+  const z: number[] = [], w: number[] = [], near: Set<number>[] = [];
+  const verts: [Disp, number, number][] = [];
+  for (const d of disps) {
+    const ids: number[] = [];
     for (let i = 0; i < d.size * d.size; i++) {
-      const p = vertexPos(d, i);
-      const f = fall(p) * o.strength;
-      if (f <= 0) continue;
-      touched = true;
-      const nz = d.normals[i * 3 + 2] || 1;
-      if ((o.mode === 'paint' || o.mode === 'erase') && o.layer !== undefined) {
-        paintLayer(d.blend, i, o.mode === 'erase' ? 0 : o.layer, f);
-      } else if (o.mode === 'paint' || o.mode === 'erase') {
-        const target = o.mode === 'paint' ? 255 : 0;
-        d.alphas[i] += (target - d.alphas[i]) * f;
-      } else if (o.mode === 'raise' || o.mode === 'lower') {
-        d.dists[i] += ((o.mode === 'raise' ? 1 : -1) * o.radius * 0.08 * f) / nz;
-      } else if (o.mode === 'flatten') {
-        d.dists[i] += (((o.level ?? p.z) - p.z) * f) / nz;
-      } else {
-        const s = d.step;
-        const around = [[s, 0], [-s, 0], [0, s], [0, -s]].map(([ox, oy]) => heights.get(key(p.x + ox, p.y + oy))).filter((z): z is number => z !== undefined);
-        if (around.length) d.dists[i] += ((around.reduce((a, b) => a + b, 0) / around.length - p.z) * f) / nz;
+      const p = vertexPos(d, i), k = planKey(p);
+      let id = index.get(k);
+      if (id === undefined) {
+        index.set(k, (id = z.length));
+        z.push(p.z); w.push(weight(p)); near.push(new Set());
+      }
+      ids.push(id);
+      if (w[id] > 0) verts.push([d, i, id]);
+    }
+    const link = (a: number, b: number) => { if (a !== b) { near[a].add(b); near[b].add(a); } };
+    for (let r = 0; r < d.size; r++) {
+      for (let c = 0; c < d.size; c++) {
+        if (c + 1 < d.size) link(ids[r * d.size + c], ids[r * d.size + c + 1]);
+        if (r + 1 < d.size) link(ids[r * d.size + c], ids[(r + 1) * d.size + c]);
       }
     }
-    if (!touched) continue;
-    if ((o.mode === 'paint' || o.mode === 'erase') && o.layer !== undefined) writeBlendRows(d.node, d.size, d.blend);
-    else if (o.mode === 'paint' || o.mode === 'erase') writeRows(d.node, 'alphas', d.size, 1, d.alphas);
-    else {
-      writeRows(d.node, 'distances', d.size, 1, d.dists);
-      writeRows(d.node, 'normals', d.size, 3, d.normals);
-      d.bounds = new Box3().setFromPoints(Array.from({ length: d.size * d.size }, (_, i) => vertexPos(d, i)));
-    }
-    changed.push(d);
   }
+  const before = [...z];
+  for (let k = 0; k < passes; k++) {
+    const from = [...z];
+    for (let id = 0; id < z.length; id++) {
+      if (w[id] <= 0 || !near[id].size) continue;
+      let sum = 0;
+      for (const n of near[id]) sum += from[n];
+      z[id] += (sum / near[id].size - from[id]) * w[id];
+    }
+  }
+  const changed = new Set<Disp>();
+  for (const [d, i, id] of verts) { lift(d, i, z[id] - before[id]); changed.add(d); }
   return changed;
 }
+
+/** The radius a dab really has: a brush smaller than the gap between vertices would miss them all. */
+export function brushRadius(disps: Disp[], centre: Vector3, radius: number): number {
+  return Math.max(radius, ...disps.filter((d) => planDistance(d.bounds, centre.x, centre.y) === 0).map((d) => d.step * 0.75));
+}
+
+/** How many times one dab averages neighbours: a wide brush needs more to level a broad hill. */
+const smoothPasses = (radius: number, step: number) => Math.max(1, Math.min(6, Math.round(radius / step)));
+
+/**
+ * One dab of the brush at a place, or at several at once (mirrored; where they overlap, the strongest counts). Returns
+ * the displacements it changed (their nodes are already updated; bump their solids' versions to redraw). The brush is a
+ * cylinder: how high the ground is doesn't matter, or the patches at a hill's foot would stay behind and tear off the
+ * hill.
+ */
+export function dab(disps: Disp[], at: Vector3 | Vector3[], o: BrushOptions): Disp[] {
+  const centres = Array.isArray(at) ? at : [at];
+  const painting = o.mode === 'paint' || o.mode === 'erase';
+  const radius = Math.max(...centres.map((c) => brushRadius(disps, c, o.radius)));
+  const near = disps.filter((d) => (painting || d.floor) && centres.some((c) => planDistance(d.bounds, c.x, c.y) <= radius));
+  const changed = new Set<Disp>();
+  /** The place that counts at a point, and how much. */
+  let place = 0;
+  const strongest = (p: Vector3) => {
+    let best = 0;
+    centres.forEach((c, k) => {
+      const f = brushFalloff(Math.hypot(p.x - c.x, p.y - c.y), radius, o.edge);
+      if (f > best) { best = f; place = k; }
+    });
+    return best;
+  };
+  const each = (fn: (d: Disp, i: number, p: Vector3, f: number) => void) => {
+    for (const d of near) {
+      for (let i = 0; i < d.size * d.size; i++) {
+        const p = vertexPos(d, i);
+        const f = strongest(p);
+        if (f <= 0) continue;
+        changed.add(d);
+        fn(d, i, p, f);
+      }
+    }
+  };
+  if (painting) {
+    const target = o.mode === 'paint' ? 255 : 0;
+    const layer = o.mode === 'erase' ? 0 : o.layer;
+    each((d, i, _p, f) => {
+      if (o.layer !== undefined) paintLayer(d.blend, i, layer!, f * o.strength);
+      else d.alphas[i] += (target - d.alphas[i]) * f * o.strength;
+    });
+  } else if (o.mode === 'raise' || o.mode === 'lower') {
+    const dz = (o.mode === 'raise' ? 1 : -1) * (o.amount ?? o.radius * 0.08 * o.strength);
+    each((d, i, _p, f) => lift(d, i, dz * f));
+  } else if (o.mode === 'flatten') {
+    each((d, i, p, f) => lift(d, i, (((Array.isArray(o.level) ? o.level[place] : o.level) ?? p.z) - p.z) * f * o.strength));
+  } else {
+    const passes = near.length ? smoothPasses(radius, Math.min(...near.map((d) => d.step))) : 0;
+    for (const d of smooth(near, passes, (p) => strongest(p) * o.strength)) changed.add(d);
+  }
+  for (const d of changed) {
+    if (!painting) writeHeights(d);
+    else if (o.layer !== undefined) writeBlendRows(d.node, d.size, d.blend);
+    else writeAlphas(d);
+  }
+  return [...changed];
+}
+
+/**
+ * Makes an even slope from `a` to `b`: flat across for `half` units to both sides of the line, then blending into
+ * the ground over `margin`. Nothing changes beyond the two ends. Returns the displacements it changed.
+ */
+export function rampTerrain(disps: Disp[], a: Vector3, b: Vector3, half: number, margin: number): Disp[] {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+  if (len < 1) return [];
+  const changed = new Set<Disp>();
+  for (const d of disps) {
+    if (!d.floor) continue;
+    for (let i = 0; i < d.size * d.size; i++) {
+      const p = vertexPos(d, i);
+      const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len);
+      const out = Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len - half;
+      if (t < -1e-3 || t > 1 + 1e-3 || out >= margin) continue;
+      const u = out <= 0 ? 1 : 1 - out / margin;
+      lift(d, i, (a.z + (b.z - a.z) * Math.max(0, Math.min(1, t)) - p.z) * u * u * (3 - 2 * u));
+      changed.add(d);
+    }
+  }
+  for (const d of changed) writeHeights(d);
+  return [...changed];
+}
+
+/** The steepness of a slope in degrees. */
+export const slopeAngle = (run: number, rise: number) => (Math.atan2(Math.abs(rise), run) * 180) / Math.PI;
+
+/**
+ * What units can walk on, in degrees: all of them up to WALK_ALL; above it the navmesh of the bigger ones gets
+ * holes (Recast's ledge test), and above WALK_MAX (the game's `recast_maxslope`) nobody on foot gets up.
+ */
+export const WALK_ALL = 36, WALK_MAX = 45;
+
+/** Who can walk a slope, in a few words. */
+export const walkLabel = (deg: number) => (deg <= WALK_ALL ? 'everyone can walk it' : deg <= WALK_MAX ? 'small units only' : 'nobody can walk it');
 
 /**
  * Sets a displacement brush's top material (the blend set), keeping its alphas. MultiBlend materials get

@@ -9,6 +9,8 @@ const SHORTCUTS: [string, string][] = [
   ['Q', 'Select tool'],
   ['1 – 6', 'Select · Block · Paint · Entity · Lambda Wars kit · Decal tool'],
   ['8 · 0 · C', 'Ground · Sound · Cinema tool'],
+  ['Ctrl / Shift', 'Ground tool: the opposite / smooth'],
+  ['Shift + wheel', 'Ground tool: brush radius'],
   ['G', 'Generate menu: buildings, blocks, interior buildings, roads, powerlines, fences, stairs, points of interest'],
   ['1 – 9 · Enter', 'In the Generate menu: pick a generator · repeat the last one (Esc closes it)'],
   ['7 · 9 · P', 'Generate a road · powerline · point of interest at once (Enter builds a road or line, Backspace removes a point)'],

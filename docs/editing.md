@@ -114,7 +114,7 @@ The tool rail on the left; see the README for the keys.
 | Entity | Click to place the class chosen in the Entities panel. Classes, keys, choices and editor models come from the game's FGD. A control point gets its `trigger_capture_area`. |
 | Lambda Wars kit | Click to place the kit chosen in the Mission panel (see [mission.md](mission.md)). |
 | Decal | *Decal* places an `infodecal` sized from its material. *Overlay* places an `info_overlay` with a size and rotation, clipped to the clicked face and the coplanar faces it covers. |
-| Ground | Paint and sculpt displacement terrain (below). |
+| Ground | Shape and paint displacement terrain (below). |
 | Sound | Soundscape zones and local sounds (see [audio.md](audio.md)). |
 | Cinema | Paths, particles and screens (see [cinematics.md](cinematics.md)). |
 
@@ -132,12 +132,54 @@ The tool rail on the left; see the README for the keys.
 
 The Ground tool works on displacement terrain (`src/edit/terrain.ts`; panel `src/ui/groundPanel.ts`):
 
-- **Texture** modes: **Paint** brings in the selected layer (or the second texture of a two-texture set), **Erase**
+- The **Paint** tab: **Paint** brings in the selected layer (or the second texture of a two-texture set), **Erase**
   the base (or the first). The panel shows the blend's layers as texture tiles: a layer tile paints it, the Base tile
   switches to Erase. Painting with another blend switches the touched patches.
-- **Shape** modes: **Raise**, **Lower**, **Smooth** and **Flatten** (to the height where the stroke started), with
-  radius and strength. One undo step per stroke. Vertices are found by world position, so the shared edges of
-  neighbouring patches always move together. With terrain selected, only those patches change.
+- The **Shape** tab: **Raise**, **Lower**, **Smooth** and **Flatten** work for as long as you hold the button, dragged
+  or still. **Ctrl** turns Raise and Lower (or Paint and Erase) round, **Shift** smooths, **Shift+wheel** sets the
+  radius. *Edge* is how softly the brush ends: the inner ring marks where it works at half strength. One undo step per
+  drag. With terrain selected, only those patches change.
+- **Flatten** levels the ground to the height where the drag starts, or to a typed height; *Pick* takes it from the
+  ground. **Ramp** is dragged from one end to the other and shows its slope and who can walk it; Esc cancels.
+- **Hill** places a round, plateau, bluff or rough hill (`src/edit/landforms.ts`). A click places one of the size and
+  height in the panel; a drag sets the size, then moving the mouse up or down sets the height (down digs a crater) and
+  a click places it. Enter places it too, Esc cancels.
+- **Levels** paints the ground one level (96, 128, 192 or 256 units) *Up* or *Down*, or *Along* at the height where the
+  drag starts. The edges are cliffs too steep for every unit; a Ramp makes the way up, at least 256 long per level.
+  Where a map's terrain points lie more than 64 apart, the cliffs are less steep.
+- **Cliffs** (with Levels) gives the cliffs you paint **rock faces**, made the way the forest maps make theirs: walls of
+  displacement terrain in front of the ground's own cliff, in `nature/cliff03b`, `03a`, `04a` or `01a`, whose texture
+  has grass at the top and fits once over the height (`src/edit/cliffs.ts`). They follow the cliff's edge, stop at
+  ramps, and are made again when the ground near them changes. Cliffs that touch share one rock. *Use on all cliffs*
+  gives them to the whole map (with *None* it takes them all away). They are normal brushes, marked with `she_cliff`
+  in their `editor` block, so a wall you delete comes back the next time its cliff changes.
+- *Dirt on steep sides* paints new hills and levels with the second texture of their own blend; the Paint tab's
+  *Dirt on all steep slopes* does it for the selected terrain, or all of it.
+- **Show where units can walk** colours slopes while shaping: green up to 36° (every unit), yellow up to 45° (small
+  units only), red above (nobody). *Contour lines* draws a line every 32 units of height, for the top view.
+- **What stands on the ground moves with it** (`src/edit/standing.ts`): props, flags, start points, scrap, units, lights,
+  decals and overlays go up and down, and stay upright. Powerlines take their cables along; fences are built again when
+  you let go. What stays: things on a brush, cameras and their paths, loose cables and what belongs to a generated
+  building or point of interest. Undo takes back both at once.
+- **Lock ground under buildings** (on at every start) keeps the ground under roads, buildings, stairs, points of interest
+  and hand-made brushes standing on it as it is; the brush fades out around them (`src/edit/footprints.ts`). The ring is
+  red there, and the panel says what locks it. Fences don't lock the ground.
+- **Fit ground** (in the Selection panel of a road, building, interior, fence or brush) cuts and fills the ground to it,
+  with banks of at most 30° (`src/edit/fitGround.ts`). Other roads and buildings keep their ground while the lock is on.
+  A road's box while drawing has it as a switch, see [generators/roads-powerlines.md](generators/roads-powerlines.md).
+- **Mirror** does everything the Ground tool does on the other side of the map too: *Turn* (half a turn), left and right, or
+  top and bottom (`src/edit/mirror.ts`). It copies no props, roads or buildings. The middle is that of the map boundary;
+  *Set* takes it from a click, ✕ goes back. It is off at every start.
+- Vertices are found by where they are seen from above, however high, so the shared edges of neighbouring patches
+  always move together.
+- Ground dug below the sky shell's floor compiles, but units can't walk there. The map checklist (F4) warns of it and
+  can lower the floor (`src/edit/skyFloor.ts`). Hills and levels lower it by themselves.
+- The game's camera follows the floor of the map boundary, not the ground. Over ground more than 150 above it, the
+  checklist offers **camera blocks**: player clip blocks in the boundary that lift the camera
+  (`src/edit/cameraBlocks.ts`). Fit them again after changing the hills.
+- **Reachable on foot** in the checklist (Annihilation and Overrun) estimates whether units can walk from the first
+  start to every other start, requisition point, scrap pile and wave spawn (`src/edit/reach.ts`). It looks at terrain
+  and brushes, not at models, doors or NPC clip. *Show* goes to what can't be reached.
 - The blend card shows the material in use; **Change…** opens the material blender on it, and its **Paint with it**
   comes back with the chosen blend and layer. The game's two-texture sets (grass to dirt, grass to mud, gravel to
   dirt, rubble to dirt, cobble to dirt, dirt to concrete debris, rock to sand, snow to trodden snow) are a pick-only

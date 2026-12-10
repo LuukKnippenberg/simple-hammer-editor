@@ -24,6 +24,10 @@ mode's list without changing the map; opening or creating a map goes back to the
 | Singleplayer mission | Player camera (`info_player_wars`; **Fix** adds one), Mission flow (a way to win and to lose, no flowchart errors), Name (`sp_`), Sky shell, Sun light, Map boundary |
 | Empty | Sky shell, Sun light, Map boundary, and **Pick a mode**, which switches to another mode's list (counted, never ready: an Empty map isn't ready to play until it has a mode) |
 
+Annihilation and Overrun also say whether everything players need is **Reachable on foot** (an estimate, a moment after
+an edit). Every mode warns when the ground goes below the sky floor, when the game's camera would end up inside high
+ground, or when there are too many terrain patches; see [Ground](editing.md#ground).
+
 **Compile & test** shows the same list for the same mode, then what only Compile checks:
 
 - the map has geometry;

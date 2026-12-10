@@ -52,6 +52,8 @@ import { fenceKey, continueFence } from '../edit/fencePath.ts';
 import type { FenceTool } from '../edit/fenceTool.ts';
 import { fenceDoorwaysSection, fencePointsSection, fenceSheet } from './fenceOptions.ts';
 import { fenceTuneSummary } from '../edit/generateTool.ts';
+import { brushFootprints, footprintOf, isVolume } from '../edit/footprints.ts';
+import { fitGroundButton } from './fitGroundButton.ts';
 
 /** Properties of the selection: entity keyvalues (typed from the FGD) or brush size and materials. */
 export function mountInspector(editor: Editor): HTMLElement {
@@ -90,7 +92,8 @@ export function mountInspector(editor: Editor): HTMLElement {
       panel.append(h('div.section', {}, h('h3', {}, 'Selection'),
         h('div', {}, blocks.length > 1 ? `${blocks.length} blocks of buildings` : LAYOUT_LABEL[blockOf(blocks[0])?.options.layout ?? 'block']),
         h('p.hint', {}, 'Drag the gizmo to move (W), turn (E: 15° steps, Shift: free) or resize (R) it; it is rebuilt to fit, with the street dressing of the blocks generated with it. The comma and period keys turn it a quarter turn, Ctrl+D duplicates it, Delete removes it. Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'),
-        blocks.length === 1 ? h('div.row', {}, h('button', { onclick: () => duplicateBlock(editor, blocks[0]) }, 'Duplicate')) : null));
+        h('div.row', {}, blocks.length === 1 ? h('button', { onclick: () => duplicateBlock(editor, blocks[0]) }, 'Duplicate') : null,
+          fitGroundButton(editor, () => blocks.map(footprintOf)))));
       const blockSheet = blocks.length === 1 && blockPanel(editor, blocks[0]);
       if (blockSheet) panel.append(blockSheet);
       return;
@@ -155,6 +158,9 @@ export function mountInspector(editor: Editor): HTMLElement {
     const roadEntity = entities.length === 1 ? entities[0] : !entities.length && owners.size === 1 ? [...owners][0] : null;
     const road = roadEntity ? roadOf(roadEntity) : null;
     if (roadEntity && road) panel.append(roadPanel(editor, roadEntity, road), roadPointsSection(editor, roadEntity, road));
+    if (entities.length > 1 && entities.every(roadOf)) {
+      panel.append(h('div.section', {}, h('h3', {}, `${entities.length} roads`), fitGroundButton(editor, () => entities.map(footprintOf))));
+    }
     const poi = selectedPoi(editor);
     const poiPanel = poi && poiEditor(editor, poi);
     if (poiPanel) panel.append(poiPanel);
@@ -231,12 +237,18 @@ function brushEditor(editor: Editor): HTMLElement {
     ...[...materials].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([material, count]) =>
       h('div.row', {}, h('span.mat-name', { title: material, onclick: () => editor.setMaterial(material) }, material.toLowerCase()), h('span.muted', {}, `×${count}`))),
     h('button.primary', { style: { marginTop: '6px' }, onclick: () => applyMaterial(editor, solids, editor.currentMaterial) }, `Apply ${editor.currentMaterial.toLowerCase()}`),
+    // A generated road or building has the button with its own settings.
+    solids.every((s) => !s.isDisplacement && !(s.entity && footprintOf(s.entity)) && !isVolume(s))
+      ? h('div.row', { style: { marginTop: '6px' } }, fitGroundButton(editor, () => brushFootprints(solids), solids)) : null,
   );
 }
 
 /** A road's style, sizes and materials; changes rebuild all roads, so crossings stay open. */
 function roadPanel(editor: Editor, entity: MapEntity, road: RoadSpec): HTMLElement {
-  const apply = (patch: Partial<RoadSpec>) => rebuildRoads(editor, 'Edit road', { replace: [entity, { ...road, ...patch }] });
+  const apply = (patch: Partial<RoadSpec>) => {
+    rebuildRoads(editor, 'Edit road', { replace: [entity, { ...road, ...patch }] });
+    (editor.tools.tools.generate as GenerateTool).roadEdited(entity);
+  };
   const length = roadLine(road).reduce((sum, point, i, points) => sum + (i ? point.distanceTo(points[i - 1]) : 0), 0);
   const materialRow = (label: string, list: StreetMaterial[], key: 'carriageway' | 'pavement' | 'kerb' | 'gutter') =>
     row(label, select([['', 'From style'], ...list.map((material) => [material.id, material.label] as [string, string])], road.materials?.[key] ?? '',
@@ -257,7 +269,8 @@ function roadPanel(editor: Editor, entity: MapEntity, road: RoadSpec): HTMLEleme
           const patches = blendRoadIntoGround(editor, road);
           toast(editor.container, patches ? `Blended into ${patches} terrain patch${patches > 1 ? 'es' : ''}` : 'No terrain under this road (Ground tool: turn the floor into terrain)');
         },
-      }, 'Blend into ground')));
+      }, 'Blend into ground'),
+      fitGroundButton(editor, () => [footprintOf(entity)])));
 }
 
 /** A local sound: the file, how far it carries and how loud. */
@@ -325,7 +338,8 @@ function roomsPanel(editor: Editor, details: MapEntity[]): HTMLElement {
   const out = h('div.section', {}, h('h3', {}, 'Selection'),
     h('div', {}, details.length > 1 ? `${details.length} interior buildings` : '🏛 Interior building'),
     h('p.hint', {}, 'Drag the gizmo to move it (W); it is rebuilt where it lands. Delete removes it. Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'));
-  if (!one || !spec) return out;
+  const fit = fitGroundButton(editor, () => details.map(footprintOf));
+  if (!one || !spec) { out.append(h('div.row', {}, fit)); return out; }
   const issues = roomLayout(spec).issues;
   out.append(
     h('div.hint', {}, `${spec.rooms.length} rooms, walls ${spec.height} high:`),
@@ -334,7 +348,7 @@ function roomsPanel(editor: Editor, details: MapEntity[]): HTMLElement {
     h('div.row', {},
       h('button.primary', { onclick: () => openRoomsDialog(editor, { detail: one }) }, 'Edit rooms…'),
       h('button', { title: 'Same rooms, new seed: other furniture and wear', onclick: () => regenerateRooms(editor, one, { seed: Math.floor(Math.random() * 100000) }, 'Re-roll interior building') }, 'Re-roll'),
-      h('button', { onclick: () => deleteRooms(editor, one) }, 'Delete')));
+      fit, h('button', { onclick: () => deleteRooms(editor, one) }, 'Delete')));
   return out;
 }
 
@@ -383,11 +397,12 @@ function fencePanel(editor: Editor, details: MapEntity[]): HTMLElement[] {
   const head = h('div.section', {}, h('h3', {}, 'Selection'),
     h('div', {}, details.length > 1 ? `${details.length} fences` : '🚧 Fence'),
     h('p.hint', {}, 'Drag a pin to move a point, click a + to insert one, Alt+click a pin to remove it, Shift+click a pin to place more from it. Drag a doorway chip along the fence. The gizmo moves the whole fence (W). Ctrl+D duplicates, Delete removes it (or the picked point). Hide the handles (Show › Handles in the top bar) to pick single props and brushes.'));
-  if (!one || !spec) return [head];
+  const fit = fitGroundButton(editor, () => details.map(footprintOf));
+  if (!one || !spec) { head.append(h('div.row', {}, fit)); return [head]; }
   head.append(h('div.gen-summary', {}, fenceTuneSummary(one)),
     h('div.row', {},
       h('button.primary', { title: 'Click more points from the last one; Shift+click a pin to branch from it', onclick: () => continueFence(editor, one, -1) }, 'Add points…'),
-      h('button', { onclick: () => duplicateFence(editor, one) }, 'Duplicate'),
+      fit, h('button', { onclick: () => duplicateFence(editor, one) }, 'Duplicate'),
       h('button', { onclick: () => deleteFence(editor, one) }, 'Delete')));
   const sheet = h('div.section', {}, h('h3', {}, 'Fence'), ...fenceSheet(spec, (patch) => regenerateFence(editor, one, fencePatch(spec, patch))));
   const pins = editor.tools.select.pins;

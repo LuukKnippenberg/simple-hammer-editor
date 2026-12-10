@@ -1,11 +1,31 @@
-/* Ground tool options (groundPanel.ts): mode groups, blend card, layer tiles, brush, noise fill. */
+/* Ground tool options (groundPanel.ts): Shape and Paint tabs, blend card, layer tiles, brush, noise fill. */
 .tool-options.ground { width: 340px; max-width: 340px; }
-.gp-modes { display: flex; gap: 8px; margin-top: 4px; }
-.gp-grp { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-.gp-grp:first-child { flex: 0 0 104px; }
-.gp-l { font-family: var(--font-cond); font-weight: 600; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
-.gp-modes .seg { flex-wrap: nowrap; }
-.gp-modes .seg button { padding: 3px 2px; min-width: 0; }
+.gp-tabs { display: flex; gap: 2px; margin: 4px 0 8px; border-bottom: 1px solid var(--line); }
+.gp-tabs button {
+  padding: 4px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; background: none; color: var(--muted);
+  font-family: var(--font-cond); font-weight: 600; font-size: 13.5px; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.gp-tabs button:hover { color: var(--text); }
+.gp-tabs button.on { color: var(--accent-text); border-bottom-color: var(--accent); }
+.gp-modes { flex-wrap: nowrap; margin-bottom: 6px; }
+.gp-modes button { padding: 4px 2px; min-width: 0; }
+.gp-height input { flex: 1; min-width: 0; }
+.gp-choice { margin-bottom: 6px; }
+.gp-choice button { padding: 4px 2px; min-width: 0; }
+.gp-steps .gp-choice { flex: 1; margin: 0; }
+.gp-rocks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+button.gp-rock { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 3px 2px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; min-width: 0; }
+button.gp-rock:hover { border-color: var(--line-hover); }
+button.gp-rock.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--accent-text); }
+.gp-rock img, .gp-bare { display: block; width: 100%; height: 44px; object-fit: cover; border-radius: 3px; background: var(--bg); }
+.gp-checks { margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--border); }
+.gp-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: -2px 0 6px 20px; font-size: 11.5px; color: var(--muted); }
+.gp-key span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.gp-key .all::before { background: #5fc06c; }
+.gp-key .small::before { background: #f2c230; }
+.gp-key .none::before { background: #ff5a48; }
+.gp-under { margin-top: 6px; padding: 5px 8px; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
+.gp-keys { margin-top: 6px; }
 
 .gp-sh { display: flex; align-items: baseline; gap: 8px; padding: 10px 0 5px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
 .gp-sh h3 { margin: 0; font-family: var(--font-cond); font-weight: 600; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent-text); }
@@ -36,7 +56,7 @@ button.gp-tile.dim { opacity: 0.55; }
 
 .tool-options.ground .row label { flex: 0 0 60px; }
 .tool-options.ground .row input[type=range] { accent-color: var(--accent); }
-.gp-val { width: 36px; text-align: right; font: 12px var(--font-mono); color: var(--text-2); }
+.gp-val { width: 50px; text-align: right; font: 12px var(--font-mono); color: var(--text-2); }
 .gp-noise { display: grid; grid-template-columns: 32px minmax(0, 1fr) 64px; gap: 8px; align-items: center; min-height: 28px; }
 .gp-nsw img { display: block; width: 32px; height: 20px; border-radius: 2px; object-fit: cover; background: var(--bg); }
 .gp-noise input[type=range] { accent-color: var(--accent); min-width: 0; }
