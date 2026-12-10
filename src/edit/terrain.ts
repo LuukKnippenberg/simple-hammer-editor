@@ -108,8 +108,8 @@ export interface BrushOptions {
   amount?: number;
   /** How much of the radius fades out: 1 from the centre (soft), towards 0 only at the rim (hard). */
   edge?: number;
-  /** Flatten: the height to level to. */
-  level?: number;
+  /** Flatten: the height to level to (one for each place, when there are more). */
+  level?: number | number[];
   /** Paint a MultiBlend layer (0 = base, 1..3) instead of the two-texture alphas; Erase goes back to the base. */
   layer?: number;
 }
@@ -220,20 +220,32 @@ export function brushRadius(disps: Disp[], centre: Vector3, radius: number): num
 const smoothPasses = (radius: number, step: number) => Math.max(1, Math.min(6, Math.round(radius / step)));
 
 /**
- * One dab of the brush at `centre`. Returns the displacements it changed (their nodes are already
- * updated; bump their solids' versions to redraw). The brush is a cylinder: how high the ground is doesn't
- * matter, or the patches at a hill's foot would stay behind and tear off the hill.
+ * One dab of the brush at a place, or at several at once (mirrored; where they overlap, the strongest counts). Returns
+ * the displacements it changed (their nodes are already updated; bump their solids' versions to redraw). The brush is a
+ * cylinder: how high the ground is doesn't matter, or the patches at a hill's foot would stay behind and tear off the
+ * hill.
  */
-export function dab(disps: Disp[], centre: Vector3, o: BrushOptions): Disp[] {
+export function dab(disps: Disp[], at: Vector3 | Vector3[], o: BrushOptions): Disp[] {
+  const centres = Array.isArray(at) ? at : [at];
   const painting = o.mode === 'paint' || o.mode === 'erase';
-  const radius = brushRadius(disps, centre, o.radius);
-  const near = disps.filter((d) => (painting || d.floor) && planDistance(d.bounds, centre.x, centre.y) <= radius);
+  const radius = Math.max(...centres.map((c) => brushRadius(disps, c, o.radius)));
+  const near = disps.filter((d) => (painting || d.floor) && centres.some((c) => planDistance(d.bounds, c.x, c.y) <= radius));
   const changed = new Set<Disp>();
+  /** The place that counts at a point, and how much. */
+  let place = 0;
+  const strongest = (p: Vector3) => {
+    let best = 0;
+    centres.forEach((c, k) => {
+      const f = brushFalloff(Math.hypot(p.x - c.x, p.y - c.y), radius, o.edge);
+      if (f > best) { best = f; place = k; }
+    });
+    return best;
+  };
   const each = (fn: (d: Disp, i: number, p: Vector3, f: number) => void) => {
     for (const d of near) {
       for (let i = 0; i < d.size * d.size; i++) {
         const p = vertexPos(d, i);
-        const f = brushFalloff(Math.hypot(p.x - centre.x, p.y - centre.y), radius, o.edge);
+        const f = strongest(p);
         if (f <= 0) continue;
         changed.add(d);
         fn(d, i, p, f);
@@ -251,10 +263,10 @@ export function dab(disps: Disp[], centre: Vector3, o: BrushOptions): Disp[] {
     const dz = (o.mode === 'raise' ? 1 : -1) * (o.amount ?? o.radius * 0.08 * o.strength);
     each((d, i, _p, f) => lift(d, i, dz * f));
   } else if (o.mode === 'flatten') {
-    each((d, i, p, f) => lift(d, i, ((o.level ?? p.z) - p.z) * f * o.strength));
+    each((d, i, p, f) => lift(d, i, (((Array.isArray(o.level) ? o.level[place] : o.level) ?? p.z) - p.z) * f * o.strength));
   } else {
     const passes = near.length ? smoothPasses(radius, Math.min(...near.map((d) => d.step))) : 0;
-    for (const d of smooth(near, passes, (p) => brushFalloff(Math.hypot(p.x - centre.x, p.y - centre.y), radius, o.edge) * o.strength)) changed.add(d);
+    for (const d of smooth(near, passes, (p) => strongest(p) * o.strength)) changed.add(d);
   }
   for (const d of changed) {
     if (!painting) writeHeights(d);

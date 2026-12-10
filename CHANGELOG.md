@@ -9,6 +9,8 @@
 - Added dirt on steep slopes, for new hills and cliffs or all at once
 - Added a checklist warning when units can't walk to a start, requisition point or scrap pile
 - Added a checklist warning when the game's camera would end up inside a hill, with a button that fixes it
+- Added mirroring to the Ground tool: what you shape or paint on one side of the map also happens on the other
+- Added a Fit ground button for roads, buildings, fences and blocks: it cuts and fills the ground to them
 - Added ramps to the Ground tool: drag from one point to another
 - Added flattening ground to a height you type or pick
 - Added colours that show where units can walk while shaping ground, and contour lines
@@ -18,6 +20,8 @@
 - Raise, Lower, Smooth and Flatten now work for as long as you hold the mouse button, at a speed you set
 - The Ground tool now has Shape and Paint tabs, a soft or hard edge, and shows height and slope under the cursor
 - In the Ground tool, Ctrl does the opposite, Shift smooths and Shift + mouse wheel changes the radius
+- Props, start points, powerlines, fences and other things on the ground now move along when you shape it
+- The ground under roads and buildings now stays as it is while you shape, unless you turn that off
 - Shaping ground is much faster on big maps
 
 ### Fixed
