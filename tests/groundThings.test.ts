@@ -11,7 +11,8 @@ import { fitGround } from '../src/edit/fitGround.ts';
 import { Mirror, mapMiddle } from '../src/edit/mirror.ts';
 import { entityNode } from '../src/edit/actions.ts';
 import { boxSolid } from '../src/edit/brushes.ts';
-import { defaultRoad, roadEntityNode } from '../src/gen/roads.ts';
+import { buildRoads, defaultRoad, roadEntityNode } from '../src/gen/roads.ts';
+import { buildBrushFaces } from '../src/geom/brush.ts';
 import { addStoredFence, fenceOf } from '../src/gen/fenceStore.ts';
 import { DEFAULT_FENCE } from '../src/gen/fences.ts';
 import { encodeBlock } from '../src/gen/buildingStore.ts';
@@ -241,6 +242,32 @@ describe('fit ground', () => {
   it('says so when there is no ground', () => {
     const ed = stubEditor();
     expect(fitGround(ed, [footprintOf(building(ed, 0, 0, 128, 128, 0))!], true)).toBeNull();
+  });
+});
+
+describe('roads on fitted ground', () => {
+  it.each([
+    ['asphalt', [[-900, 48, 4], [100, 48, 247], [532, 48, 258], [900, 48, 258]]],
+    ['dirt', [[-992, -496, 0], [-448, -352, 3], [-208, 0, 122], [96, 256, 181], [496, 96, 118], [704, -304, 7], [1000, -448, 0]]],
+  ] as ['asphalt' | 'dirt', [number, number, number][]][])('%s: the ground sticks out of it nowhere, and it floats nowhere', (style, points) => {
+    const ed = ground();
+    raise(ed, new Vector3(100, 100, 0), { shape: 'round', radius: 600, height: 192 }).finish('Hill');
+    const spec = defaultRoad(style, points.map((p) => new Vector3(...p)));
+    const r = ed.doc.addEntity(roadEntityNode(ed.doc, spec, buildRoads(ed.doc, [spec])[0]));
+    fitGround(ed, [footprintOf(r)!], true);
+    const disps = read(ed);
+    for (const s of r.solids) {
+      const top = buildBrushFaces(s).find((f) => f.plane.normal.z > 0.3);
+      if (!top) continue;
+      const mid = top.verts.reduce((a, v) => a.add(v), new Vector3()).divideScalar(top.verts.length);
+      for (const v of top.verts) for (const k of [0, 0.4, 0.8, 0.98]) {
+        const p = mid.clone().lerp(v, k);
+        for (const d of disps) {
+          const g = groundPoint(d, p.x, p.y);
+          if (g) { expect(groundHeight(d, g) - p.z).toBeLessThan(0); expect(p.z - groundHeight(d, g)).toBeLessThan(24); }
+        }
+      }
+    }
   });
 });
 

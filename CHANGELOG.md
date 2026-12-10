@@ -25,6 +25,7 @@
 - Shaping ground is much faster on big maps
 
 ### Fixed
+- Fixed roads on gentle slopes being built flat, so they sank into the ground
 - Fixed holes tearing open when raising tall hills
 
 ## 0.3.0 - 2026-12-08

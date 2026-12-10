@@ -65,15 +65,19 @@ function stripFootprint(what: string, entity: MapEntity | null, stretches: [P3, 
     },
     samples(step) {
       const pts: P3[] = [];
-      for (const s of segs) {
+      // How much further a stretch goes on the outside of a bend, per unit to its left.
+      const mitre = (a: (typeof segs)[number], b: (typeof segs)[number] | undefined) =>
+        b && Math.hypot(a.b.x - b.a.x, a.b.y - b.a.y) < 1 ? Math.max(-1, Math.min(1, (a.dx * b.dy - a.dy * b.dx) / Math.max(0.1, 1 + a.dx * b.dx + a.dy * b.dy))) : 0;
+      segs.forEach((s, j) => {
+        const start = j ? mitre(segs[j - 1], s) : 0, end = mitre(s, segs[j + 1]);
         const along = Math.max(1, Math.ceil(s.len / step)), across = Math.max(1, Math.ceil((half * 2) / step));
         for (let i = 0; i <= along; i++) {
           for (let k = 0; k <= across; k++) {
-            const v = -half + (half * 2 * k) / across, t = i / along;
+            const v = -half + (half * 2 * k) / across, from = v * start, t = (from + (s.len - v * end - from) * (i / along)) / s.len;
             pts.push({ x: s.a.x + s.dx * s.len * t - s.dy * v, y: s.a.y + s.dy * s.len * t + s.dx * v, z: s.a.z + (s.b.z - s.a.z) * t });
           }
         }
-      }
+      });
       return pts;
     },
   };
