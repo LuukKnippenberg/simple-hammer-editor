@@ -176,6 +176,66 @@ await withEditor(async (d, page) => {
   check('it makes a level site', near(await heightAt(0, 100), 64, 0.1) && near(await heightAt(180, 100), 64, 0.1), [await heightAt(0, 100), await heightAt(180, 100)]);
   await shot('fit-block');
 
+  // ---- The road's Fit to ground toggle ----
+  await fresh({ mode: 'hill' });
+  const onTop = await prop(0, 300);
+  await click([0, 100, 0]);
+  const hillAt = { road: await heightAt(0, 100), beside: await heightAt(0, 200), prop: await propZ(onTop) };
+  const top = await steps();
+  await d.eval(() => window.__editor.editor.tools.tools.generate.pick('road'));
+  await click([-700, 100, 0]);
+  await click([700, 100, 0]);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const toggle = page.locator('.gen-panel .row', { hasText: 'Fit to ground' }).locator('input');
+  const flip = async () => { await toggle.click(); await page.waitForTimeout(500); };
+  const roadWidth = async (v) => { const i = page.locator('.gen-panel .row', { hasText: 'Width' }).locator('input'); await i.fill(String(v)); await i.press('Enter'); await page.waitForTimeout(500); };
+  check('the road box has a Fit to ground toggle, off', await toggle.count() === 1 && !(await toggle.isChecked()));
+  check('off, the road leaves the hill alone', (await heightAt(0, 100)) === hillAt.road, hillAt);
+  await shot('toggle-off');
+  await flip();
+  check('on, the hill is cut down to the road', near(await heightAt(0, 100), 0, 1.5) && await toggle.isChecked(), await heightAt(0, 100));
+  check('road and ground are one undo step', (await steps()) === top + 1, [top, await steps()]);
+  await shot('toggle-on');
+  await roadWidth(512);
+  check('a wider road cuts wider', near(await heightAt(0, 320), 0, 1.5), await heightAt(0, 320));
+  await shot('toggle-wide');
+  await roadWidth(64);
+  check('a narrower one gives the ground back', (await heightAt(0, 300)) > 8 && near(await heightAt(0, 100), 0, 1.5), [await heightAt(0, 300), await heightAt(0, 100)]);
+  check('what stands there goes along', near(await propZ(onTop), await heightAt(0, 300), 0.1), [await propZ(onTop), await heightAt(0, 300)]);
+  await shot('toggle-narrow');
+  await drag([700, 100, 0], [700, 700, 0]);
+  await page.waitForTimeout(400);
+  check('a moved pin fits the ground again', (await heightAt(0, 100)) > 40 || near(await heightAt(0, 400), 0, 3), [await heightAt(0, 100), await heightAt(0, 400)]);
+  check('still one undo step', (await steps()) === top + 1, [top, await steps()]);
+  await flip();
+  check('off again, the ground is as it was', (await heightAt(0, 100)) === hillAt.road && (await heightAt(0, 200)) === hillAt.beside && (await propZ(onTop)) === hillAt.prop, [await heightAt(0, 100), await propZ(onTop)]);
+  await flip();
+  check('and on again', (await heightAt(0, 100)) !== hillAt.road);
+  const tuned = await heightAt(0, 100);
+  await undo();
+  check('undo takes back the road and its ground', (await heightAt(0, 100)) === hillAt.road && (await steps()) === top && (await propZ(onTop)) === hillAt.prop, [await heightAt(0, 100), await steps()]);
+  await d.eval(() => window.__editor.editor.redo());
+  check('redo brings both back', (await heightAt(0, 100)) === tuned);
+  // The next road starts with it on; changes in the sidebar count too.
+  await undo();
+  await click([-700, 100, 0]);
+  await click([700, 100, 0]);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  check('the next road is fitted at once', near(await heightAt(0, 100), 0, 1.5) && (await steps()) === top + 1, [await heightAt(0, 100), await steps()]);
+  await d.eval(async () => {
+    const ed = window.__editor.editor;
+    const i = [...document.querySelectorAll('#sidebar .row')].find((r) => r.querySelector('label')?.textContent === 'Width')?.querySelector('input');
+    if (i) { i.value = '512'; i.dispatchEvent(new Event('change')); }
+  });
+  await page.waitForTimeout(500);
+  check('a width typed in the sidebar too', near(await heightAt(0, 320), 0, 1.5) && (await steps()) === top + 1, [await heightAt(0, 320), await steps()]);
+  await page.locator('.gen-panel button', { hasText: 'Delete' }).click();
+  await page.waitForTimeout(400);
+  check('Delete puts the ground back', (await heightAt(0, 100)) === hillAt.road, await heightAt(0, 100));
+  await d.eval(() => { window.__editor.editor.tools.tools.road.fit = false; });
+
   // Generated things: a building, an interior and a fence.
   for (const [name, make] of [
     ['a building', async () => d.eval(async () => {

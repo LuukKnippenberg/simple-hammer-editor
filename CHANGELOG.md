@@ -11,6 +11,7 @@
 - Added a checklist warning when the game's camera would end up inside a hill, with a button that fixes it
 - Added mirroring to the Ground tool: what you shape or paint on one side of the map also happens on the other
 - Added a Fit ground button for roads, buildings, fences and blocks: it cuts and fills the ground to them
+- Added a Fit to ground switch to the road box: the ground is cut and filled to the road, again after every change
 - Added ramps to the Ground tool: drag from one point to another
 - Added flattening ground to a height you type or pick
 - Added colours that show where units can walk while shaping ground, and contour lines

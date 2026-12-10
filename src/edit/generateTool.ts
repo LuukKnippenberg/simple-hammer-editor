@@ -28,6 +28,10 @@ import { ROAD_STYLES, roadOf } from '../gen/roads.ts';
 import { powerlineOf } from '../gen/powerlines.ts';
 import type { PathTarget } from './pathPins.ts';
 import { placedRoadTarget } from './roadPath.ts';
+import { fitGround } from './fitGround.ts';
+import { footprintOf, type Footprint } from './footprints.ts';
+import type { GroundTool } from './groundTool.ts';
+import type { HistoryOp } from './history.ts';
 import { placedPowerlineTarget } from './powerlinePath.ts';
 import { openRoomsDialog } from '../ui/roomsDialog.ts';
 import {
@@ -51,6 +55,10 @@ export interface GenSession {
   /** History depth before it was made: everything since is squashed into one step. */
   mark: number;
   summary: string;
+  /** A road's branches, built with it. */
+  branches?: MapEntity[];
+  /** The ground as fitted to the road: that step, and the generate's undo step it is part of. */
+  fitted?: { step: HistoryOp; within: HistoryOp };
 }
 
 /** The tool that places each generator. */
@@ -212,12 +220,13 @@ export class GenerateTool implements Tool {
   }
 
   /** Something a generator's own tool just built (a road, a powerline, a POI). */
-  private built(id: GeneratorId, e: MapEntity, summary: string): void {
+  private built(id: GeneratorId, e: MapEntity, summary: string, branches: MapEntity[] = []): void {
     const ed = this.editor;
     if (this.session?.id !== id) return;
     // The tool built it as one undo step just now.
-    this.session = { id, step: 'tune', made: [e], mark: ed.history.depth - 1, summary };
-    ed.emit('generate');
+    this.session = { id, step: 'tune', made: [e], mark: ed.history.depth - 1, summary, branches };
+    if (id === 'road') this.squashed();
+    else ed.emit('generate');
   }
 
   /** Rebuilds what is being tuned with the current settings (POIs: with `poi` changes); one undo step with the generate. */
@@ -261,8 +270,31 @@ export class GenerateTool implements Tool {
     const s = this.session;
     if (!s) return;
     if (made) { s.made = made; s.step = 'tune'; }
-    this.editor.history.squash(s.mark, `Generate ${generator(s.id).name.toLowerCase()}`);
+    const { history } = this.editor;
+    const step = s.id === 'road' ? this.fitRoad(s) : null;
+    history.squash(s.mark, `Generate ${generator(s.id).name.toLowerCase()}`);
+    s.fitted = step ? { step, within: history.newest! } : undefined;
     this.editor.emit('generate');
+  }
+
+  /** The road being tuned was changed elsewhere (its Selection panel): that joins the generate. */
+  roadEdited(road: MapEntity): void {
+    const s = this.session;
+    if (s?.id === 'road' && s.step === 'tune' && s.made[0] === road) this.squashed();
+  }
+
+  /** Fit to ground: puts the ground back as it was before this road and, when it is on, fits it to the road as it is now. Returns that step. */
+  private fitRoad(s: GenSession): HistoryOp | null {
+    const ed = this.editor, { history } = ed;
+    if (s.fitted && history.has(s.fitted.within)) {
+      history.takeBack('Put back the ground', s.fitted.step);
+      ed.changed();
+    }
+    if (!(ed.tools.tools.road as RoadTool).fit || s.step !== 'tune') return null;
+    const roads = [...s.made, ...(s.branches ?? [])].filter((e) => ed.doc.entities.includes(e));
+    const before = history.newest;
+    fitGround(ed, roads.map(footprintOf).filter((f): f is Footprint => !!f), (ed.tools.tools.ground as GroundTool).lock);
+    return history.newest === before ? null : history.newest;
   }
 
   /**
@@ -396,10 +428,10 @@ export class GenerateTool implements Tool {
   /** Hears when the road, powerline and POI tools build something. */
   private hookTools(): void {
     const t = this.editor.tools.tools;
-    (t.road as RoadTool).onBuilt = (e) => {
+    (t.road as RoadTool).onBuilt = (e, branches) => {
       const r = roadOf(e);
       const len = r ? r.points.reduce((n, p, i) => n + (i ? p.distanceTo(r.points[i - 1]) : 0), 0) : 0;
-      this.built('road', e, r ? `${ROAD_STYLES[r.style].label} · ${r.points.length} points · ${Math.round(len)} units` : 'Road built');
+      this.built('road', e, r ? `${ROAD_STYLES[r.style].label} · ${r.points.length} points · ${Math.round(len)} units` : 'Road built', branches);
     };
     (t.powerline as PowerlineTool).onBuilt = (e) => {
       const l = powerlineOf(this.editor.doc.entities, e);

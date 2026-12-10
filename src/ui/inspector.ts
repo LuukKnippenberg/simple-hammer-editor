@@ -245,7 +245,10 @@ function brushEditor(editor: Editor): HTMLElement {
 
 /** A road's style, sizes and materials; changes rebuild all roads, so crossings stay open. */
 function roadPanel(editor: Editor, entity: MapEntity, road: RoadSpec): HTMLElement {
-  const apply = (patch: Partial<RoadSpec>) => rebuildRoads(editor, 'Edit road', { replace: [entity, { ...road, ...patch }] });
+  const apply = (patch: Partial<RoadSpec>) => {
+    rebuildRoads(editor, 'Edit road', { replace: [entity, { ...road, ...patch }] });
+    (editor.tools.tools.generate as GenerateTool).roadEdited(entity);
+  };
   const length = roadLine(road).reduce((sum, point, i, points) => sum + (i ? point.distanceTo(points[i - 1]) : 0), 0);
   const materialRow = (label: string, list: StreetMaterial[], key: 'carriageway' | 'pavement' | 'kerb' | 'gutter') =>
     row(label, select([['', 'From style'], ...list.map((material) => [material.id, material.label] as [string, string])], road.materials?.[key] ?? '',
